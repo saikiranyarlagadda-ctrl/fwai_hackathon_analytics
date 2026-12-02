@@ -1,0 +1,171 @@
+// READ-ONLY checks on the live data: every number the app shows is recomputed a second way and compared.
+//   npm run check:live
+// Nothing is written. Prints PASS/FAIL per check and a summary; exits 1 if any check fails.
+import { initDb, q, q1 } from "../server/db.js";
+import * as store from "../server/store.js";
+import { retentionDetail } from "../server/chat.js";
+import { regionFor } from "../server/match.js";
+import { REGION_SQL_EXPR } from "../server/index.js";
+
+await initDb({ readOnly: true }); // never migrate or write the live database
+let pass = 0, fail = 0;
+const fails = [];
+function check(name, ok, detail = "") {
+  if (ok) { pass++; console.log(`PASS  ${name}`); }
+  else { fail++; fails.push(`${name} ${detail}`); console.log(`FAIL  ${name}  ${detail}`); }
+}
+const sum = arr => arr.reduce((t, x) => t + x, 0);
+
+/** Week-table rules that must always hold. */
+function weekRules(label, weeks, journeyWeekly, offset = 0) {
+  let prevUnique = 0, prevAll = Infinity;
+  for (const w of weeks) {
+    if (!w.held) continue;
+    const t = `${label} W${w.week}`;
+    check(`${t}: came = new + came back`, w.attended === w.newThisWeek + w.returning, `${w.attended} vs ${w.newThisWeek}+${w.returning}`);
+    check(`${t}: unique so far = previous + new`, w.cumulativeUnique === prevUnique + w.newThisWeek, `${w.cumulativeUnique} vs ${prevUnique}+${w.newThisWeek}`);
+    check(`${t}: came every week ≤ came and never goes up`, w.allSoFar <= w.attended && w.allSoFar <= prevAll, `${w.allSoFar}`);
+    const full = Object.entries(w.combos || {}).find(([k]) => k.split("+").length === Object.keys(w.combos).reduce((m, kk) => Math.max(m, kk.split("+").length), 0) && k.startsWith(`W${weeks.find(x => x.held).week}+`));
+    if (full) check(`${t}: full-run combo = came every week so far`, full[1] === w.allSoFar, `${full[0]}=${full[1]} vs ${w.allSoFar}`);
+    for (const [k, v] of Object.entries(w.combos || {})) {
+      const parts = k.split("+").map(x => Number(x.slice(1)));
+      const minCame = Math.min(...parts.map(n => (weeks.find(x => x.week === n) || {}).attended ?? Infinity));
+      if (v > minCame) { check(`${t}: combo ${k} ≤ smallest week in it`, false, `${v} > ${minCame}`); }
+    }
+    if (journeyWeekly) check(`${t}: came = journey bar`, w.attended === journeyWeekly[w.week - 1 - offset], `${w.attended} vs ${journeyWeekly[w.week - 1 - offset]}`);
+    // Review 2 Dec: Sun / Tue / Thu each ≤ came, and together they cover everyone who came
+    check(`${t}: Sun, Tue, Thu each ≤ came ≤ Sun + Tue + Thu`, [w.sun, w.tue, w.thu].every(v => v <= w.attended) && w.attended <= w.sun + w.tue + w.thu, `${w.sun}/${w.tue}/${w.thu} vs ${w.attended}`);
+    prevUnique = w.cumulativeUnique;
+    prevAll = w.allSoFar;
+  }
+}
+
+const batches = await store.listBatches();
+console.log(`Batches: ${batches.map(b => `${b.id} (${b.startDate})`).join(", ")}`);
+
+for (const b of batches) {
+  const tag = `[${b.startDate}]`;
+  const m = await store.getBatchModel(b.id);
+  const ov = await store.overview(b.id);
+  const lists = await store.lists(b.id);
+  const sj = await store.sideJourney(b.id);
+  const j = await store.journey(b.id);
+  const p1 = ov.batch.phaseSummary.All.p1, p2 = ov.batch.phaseSummary.All.p2;
+
+  // Overview basics
+  for (const [k, s] of [["Straight", p1], ["Side", p2]]) {
+    if (!s) continue;
+    check(`${tag} ${k}: India + Overseas paid ≤ all paid`, (ov.batch.phaseSummary.India[k === "Straight" ? "p1" : "p2"]?.paid || 0) + (ov.batch.phaseSummary.Overseas[k === "Straight" ? "p1" : "p2"]?.paid || 0) <= s.paid);
+    const sundays = (s.weeklySundayAttended || []).filter(v => v != null);
+    check(`${tag} ${k}: no Sunday above paid learners`, sundays.every(v => v <= s.paid), JSON.stringify(sundays));
+    check(`${tag} ${k}: retained-from-week-1 never above week 1`, (s.weeklyRetainedFromW1 || []).filter(v => v != null).every(v => v <= (s.w1Attended || 0)));
+  }
+
+  // Side Flute = the previous batch's Straight group continuing: same people, same week 8–14 numbers
+  if (sj.cohort.prevBatchId) {
+    const pj = await store.journey(sj.cohort.prevBatchId);
+    for (let i = 7; i < 14; i++) if (sj.weeklyAttended[i] != null)
+      check(`${tag} Side W${i + 1} = previous batch's own journey W${i + 1}`, sj.weeklyAttended[i] === pj.weeklyAttended[i], `${sj.weeklyAttended[i]} vs ${pj.weeklyAttended[i]}`);
+    const prevP1 = new Set(pj.learners.map(l => l.id));
+    check(`${tag} Side: every Side learner was in the previous batch's Straight group`, sj.learners.every(l => prevP1.has(l.id)));
+  }
+  const inFlute = new Set(m.learners.map(l => l.id));
+  check(`${tag} Not-matched people are in neither flute`, (m.sideUnmatched || []).every(x => !inFlute.has(x.id)));
+  // The work-queue lists never share a person (All leads = their sum)
+  { const ids = [lists.missedTwice, lists.droppedOff, lists.lateJoiners].flatMap(a => a.map(r => r.id));
+    check(`${tag} Call list, Dropped off and Late joiners never share a person`, new Set(ids).size === ids.length, `${ids.length} rows, ${new Set(ids).size} people`); }
+
+  // Review 2 Dec: the graphs' 100% (paid) is the same number on the Overview and the Retention page
+  if (p1 && p1.paid) check(`${tag} Straight: Retention page paid (100%) = Overview paid`, j.learners.length === p1.paid, `${j.learners.length} vs ${p1.paid}`);
+  if (p1) check(`${tag} Straight: Overview graph weeks (any session) = Retention page bars`, p1.weeklyAnyAttended.every((v, i) => v == null || v === j.weeklyAttended[i]), `${JSON.stringify(p1.weeklyAnyAttended)} vs ${JSON.stringify(j.weeklyAttended.slice(0, 7))}`);
+  // Similar-email links (80%+): each one points at a real learner
+  { const fl = await store.fuzzyLinks(b.id);
+    check(`${tag} Similar-email links: all 80%+ and linked to a learner`, fl.every(f => f.similarity >= 0.8 && f.learnerId != null && f.learnerEmail), `${fl.length} links`);
+    const ne = fl.filter(f => f.via === "name_email");
+    check(`${tag} Name + email links: name 90%+ and email 80%+ the same`, ne.every(f => f.nameSimilarity >= 0.9 && f.similarity >= 0.8), `${ne.length} links`);
+    console.log(`      ${tag} similar-email links: ${fl.length - ne.length}, name + email links: ${ne.length}`); }
+
+  // Straight Flute retention
+  const rs = await retentionDetail(b.id, "straight");
+  check(`${tag} Straight: 7 weeks`, rs.weeks.length === 7);
+  check(`${tag} Straight: learners = journey learners`, rs.learners === j.learners.length, `${rs.learners} vs ${j.learners.length}`);
+  weekRules(`${tag} Straight`, rs.weeks, j.weeklyAttended);
+  check(`${tag} Straight: still in week 7 ≤ started`, j.funnel.reachedW7 <= j.funnel.startedW1);
+  check(`${tag} Straight: Sunday week 7 ≤ Sunday week 1`, j.funnel.sundayW7 <= j.funnel.sundayW1);
+  if (p1) check(`${tag} Straight: Sunday week-1 count = Overview week 1`, !p1.w1Synced || j.funnel.sundayW1 === p1.w1Attended, `${j.funnel.sundayW1} vs ${p1.w1Attended}`);
+
+  // Side Flute
+  const paidP2 = m.learners.filter(l => l.phase === "Phase 2" && l.status !== "refunded").length;
+  check(`${tag} Side: people = Phase 2 paid learners in this batch`, sj.learners.length === paidP2, `${sj.learners.length} vs ${paidP2}`);
+  if (p2) check(`${tag} Side: people = Overview Phase 2 paid`, sj.learners.length === p2.paid, `${sj.learners.length} vs ${p2.paid}`);
+  check(`${tag} Side: stages add up`, sum(Object.values(sj.stages)) === sj.learners.length);
+  const rd = await retentionDetail(b.id, "side");
+  check(`${tag} Side: 14 weeks`, rd.weeks.length === 14);
+  weekRules(`${tag} Side`, rd.weeks, sj.weeklyAttended);
+  // Side weeks 8–14 recounted straight from the batch model rows
+  const minMin = m.rules.attendedMinMinutes, types = m.rules.attendedSessionTypes;
+  const cameIn = w => !!w && w.status !== "upcoming" && ((types.includes("Sunday Learning") && w.sun >= minMin) || (types.includes("Tuesday Practice") && w.tue >= minMin) || (types.includes("Thursday Q&A") && w.thu >= minMin));
+  for (let i = 0; i < 7; i++) {
+    if (sj.weeklyAttended[7 + i] == null) continue;
+    const recount = m.learners.filter(l => l.phase === "Phase 2" && l.status !== "refunded" && cameIn(l.weeks[i])).length;
+    check(`${tag} Side W${8 + i}: recount from Zoom rows matches`, recount === sj.weeklyAttended[7 + i], `${recount} vs ${sj.weeklyAttended[7 + i]}`);
+  }
+
+  // Call lists
+  const all = new Map();
+  for (const [g, arr] of [["call", lists.missedTwice], ["drop", lists.droppedOff], ["late", lists.lateJoiners]]) for (const r of arr || []) { const k = `${r.id}|${r.phase}`; if (!all.has(k)) all.set(k, g); }
+  const callIds = new Set((lists.missedTwice || []).map(r => `${r.id}|${r.phase}`));
+  check(`${tag} Lists: Call list and Dropped off never overlap`, !(lists.droppedOff || []).some(r => callIds.has(`${r.id}|${r.phase}`)));
+  check(`${tag} Lists: All leads ≤ Call list + Dropped off + Late joiners`, all.size <= (lists.missedTwice || []).length + (lists.droppedOff || []).length + (lists.lateJoiners || []).length);
+  check(`${tag} Lists: nobody refunded on the call lists`, ![...(lists.missedTwice || []), ...(lists.droppedOff || [])].some(r => r.status === "refunded"));
+  check(`${tag} Lists: nobody do-not-contact on the call list`, !(lists.missedTwice || []).some(r => r.doNotContact));
+
+  // ---- Review 1 Dec: one number per idea, the same on every screen ----
+  // The 7 call lists: one list per learner, never refunded / do-not-contact / moved
+  { const cl = lists.callLists || {};
+    const keys = Object.values(cl).flatMap(a => a.map(r => `${r.id}|${r.phase}`));
+    check(`${tag} Call lists: each learner on one list only`, new Set(keys).size === keys.length, `${keys.length} rows, ${new Set(keys).size} people`);
+    check(`${tag} Call lists: nobody refunded, do-not-contact or moved`, !Object.values(cl).flat().some(r => r.status === "refunded" || r.doNotContact || r.status === "moved"));
+    check(`${tag} Call lists: every row says why it is there`, Object.values(cl).flat().every(r => r.callWhy && r.callGroup));
+    // Today's calls (headline) = menu badge = Call list tab: all three count lists 1–5 from the same data
+    const today = ["just_slipped", "slipping", "dropped_class", "early_drop", "never_started"];
+    const head = today.reduce((t, k) => t + (ov.simple.callLists[k] || []).length, 0), tab = today.reduce((t, k) => t + (cl[k] || []).length, 0);
+    check(`${tag} Today's calls: Overview headline = Call list badge`, head === tab, `${head} vs ${tab}`); }
+  for (const [k, ph, s, jf] of [["Straight", "Phase 1", p1, j.funnel], ["Side", "Phase 2", p2, sj.funnel]]) {
+    if (!s || !s.paid) continue;
+    // Retention: Overview card = Retention page (week-1 starters, still coming in the latest week, any session)
+    if (k === "Straight") {
+      check(`${tag} Straight retention: Overview week-1 starters = Retention page`, s.w1AnyAttended === jf.startedW1, `${s.w1AnyAttended} vs ${jf.startedW1}`);
+      if (s.anyWeek === 7) check(`${tag} Straight retention: Overview still coming = Retention page week 7`, s.retainedNow === jf.reachedW7, `${s.retainedNow} vs ${jf.reachedW7}`);
+    } else {
+      check(`${tag} Side retention: Overview week-8 starters = Retention page`, s.w1AnyAttended === jf.startedSide, `${s.w1AnyAttended} vs ${jf.startedSide}`);
+      if (s.anyWeek) check(`${tag} Side retention: Overview still coming = Retention page`, s.retainedNow === jf.latestSideRetained, `${s.retainedNow} vs ${jf.latestSideRetained}`);
+      if (s.finished != null) check(`${tag} Side finished: Overview = Retention page week 14`, s.finished === jf.reachedW14, `${s.finished} vs ${jf.reachedW14}`);
+    }
+    // Paid, never came: the Overview card = the tile list = recount (no 20+ min session in the stage)
+    const recount = m.learners.filter(l => l.phase === ph && l.status !== "refunded" && l.heldWeeks > 0 && l.weeksAttended === 0 && l.status !== "moved").length;
+    check(`${tag} ${k} paid never came: card = recount`, s.neverCame === recount, `${s.neverCame} vs ${recount}`);
+    check(`${tag} ${k} paid never came: tile = card`, ov.simple.neverCame.filter(x => x.phase === ph).length === s.neverCame);
+    // ...and every one of them is on "Paid, never started" or "Paid after start" unless do-not-contact
+    const zero = m.learners.filter(l => l.phase === ph && l.status !== "refunded" && !l.doNotContact && l.heldWeeks > 0 && l.weeksAttended === 0 && l.status !== "moved").length;
+    const onLists = [...(lists.callLists.never_started || []), ...(lists.callLists.paid_after_start || []), ...(lists.callLists.dropped_class || [])].filter(r => r.phase === ph && r.weeksAttended === 0).length;
+    check(`${tag} ${k} paid never came: all on the never-started / paid-after-start lists`, zero === onLists, `${zero} vs ${onLists}`);
+  }
+  // Journey funnel uses the same week-1 number as the Straight card
+  if (ov.funnels?.straight && p1) check(`${tag} Funnel: Straight week 1 = Straight card`, ov.funnels.straight.w1 === p1.w1AnyAttended);
+  if (ov.funnels?.side && p2 && p2.paid) check(`${tag} Funnel: joined Side = Side card week 8`, ov.funnels.side.joinedSide === p2.w1AnyAttended);
+}
+
+// Customers: totals and the region rule
+const total = (await q1(`SELECT count(*)::int AS n FROM learners`)).n;
+const byStatus = await q(`SELECT status, count(*)::int AS n FROM learners GROUP BY status`);
+check(`Customers: paid + refunded = all learners`, sum(byStatus.map(r => r.n)) === total, JSON.stringify(byStatus));
+const regions = await q(`SELECT ${REGION_SQL_EXPR} AS region, count(*)::int AS n FROM learners l GROUP BY 1`);
+check(`Customers: India + Overseas + not known = all learners`, sum(regions.map(r => r.n)) === total, JSON.stringify(regions));
+const sample = await q(`SELECT phone, country, ${REGION_SQL_EXPR} AS region FROM learners l ORDER BY id LIMIT 3000`);
+const mismatches = sample.filter(r => (regionFor({ phone: r.phone, country: r.country }) || null) !== (r.region || null));
+check(`Customers: database region = app region on 3,000 learners`, mismatches.length === 0, mismatches.slice(0, 3).map(r => `${r.phone}/${r.country}→${r.region}`).join("; "));
+
+console.log(`\n${pass + fail} checks · ${pass} passed · ${fail} failed`);
+if (fails.length) console.log("Failed:\n  " + fails.join("\n  "));
+process.exit(fail ? 1 : 0);

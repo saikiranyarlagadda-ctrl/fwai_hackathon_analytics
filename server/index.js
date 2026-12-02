@@ -1,0 +1,660 @@
+import express from "express";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { initDb, q, q1 } from "./db.js";
+import { login, logout, loadUser, requireRole, publicUser, ensureFirstAdmin, hashPassword } from "./auth.js";
+import * as store from "./store.js";
+import { loadZoomAccounts, parseMeetingRef } from "./zoom.js";
+import { syncZoom } from "./sync.js";
+import { handleWebhook, importCsv, registerWebhooks, pullLearners, syncSubscribers } from "./tagmango.js";
+import { normEmail, phoneKey } from "./match.js";
+import { weekday } from "./time.js";
+import { SLOTS, CALL_LISTS, DEFAULT_RULES } from "./model.js";
+import { aiRoutes } from "./ai-routes.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ADMIN = requireRole("Admin");
+
+// Content-Security-Policy: scripts only from here and the pinned Chart.js on jsDelivr; fonts from Google Fonts.
+// 'unsafe-inline' stays until the inline onclick handlers are moved out of public/index.html.
+export const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+// ---------- Call log choices: fixed lists, so answers can be counted ----------
+export const CALL_OUTCOMES = ["Reached – will rejoin", "Reached – call back later", "Reached – not continuing", "No answer", "Wrong or invalid number", "Asked not to be called"];
+export const CALL_REASONS = [
+  "Busy / schedule clash", "Health or personal", "Zoom / technical trouble", "Did not get the link", "Finds it too hard", "Lost interest",
+  "Joins with another email", "Watching recordings instead", "Finished or no longer needs it", "Money / price", "Wants a different time or teacher",
+  "Wants to repeat the next batch", "Interested in the next level", "Other"
+];
+export const WANTS_REPEAT = ["Yes", "No"];
+export const NEXT_LEVEL = ["Interested", "Not now", "Not interested"];
+
+// Wrap async handlers so thrown errors reach the error middleware.
+const h = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+// A database id from a path or body: a positive whole number, or null (never NaN sent to Postgres)
+const idOf = v => (/^\d{1,15}$/.test(String(v ?? "").trim()) && Number(v) > 0 ? Number(v) : null);
+const realDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
+
+// Region in SQL (alias "l" = learners), the same rule as match.js regionFor: a valid phone decides
+// (+91 and 10 digits = India), otherwise the country; no phone and no country = unknown (NULL)
+export const REGION_SQL_EXPR = `(SELECT CASE
+      WHEN length(p3) >= 8 THEN CASE WHEN p3 LIKE '91%' AND length(p3) = 12 THEN 'India' ELSE 'Overseas' END
+      WHEN coalesce(trim(l.country), '') <> '' THEN CASE WHEN l.country ~* '^\\s*(in|ind|india|bharat)\\s*$' THEN 'India' ELSE 'Overseas' END
+      ELSE NULL END
+    FROM (SELECT CASE WHEN length(p2) = 10 AND p2 ~ '^[6-9]' THEN '91' || p2 ELSE p2 END AS p3
+      FROM (SELECT CASE WHEN length(p1) = 11 AND p1 LIKE '0%' THEN substr(p1, 2) ELSE p1 END AS p2
+        FROM (SELECT CASE WHEN p0 LIKE '00%' THEN substr(p0, 3) ELSE p0 END AS p1
+          FROM (SELECT regexp_replace(coalesce(l.phone, ''), '\\D', '', 'g') AS p0) a) b) c) d)`;
+
+export function webhookUrl() {
+  const base = (process.env.PUBLIC_URL || "").replace(/\/$/, "");
+  return base && process.env.TAGMANGO_WEBHOOK_SECRET ? `${base}/api/webhooks/tagmango?secret=${process.env.TAGMANGO_WEBHOOK_SECRET}` : null;
+}
+
+// ---------- Sync orchestration ----------
+let syncing = false;
+// Lease in the DB so two serverless instances (cron + "Sync now") never sync at once.
+const LOCK_MINUTES = 6;
+async function acquireSyncLock() {
+  const row = await q1(
+    `INSERT INTO settings (key, value) VALUES ('sync_lock', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+       WHERE (settings.value->>'until')::timestamptz < now()
+     RETURNING key`,
+    [JSON.stringify({ until: new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() })]);
+  return !!row;
+}
+const releaseSyncLock = () => q(`DELETE FROM settings WHERE key = 'sync_lock'`);
+
+const saveSetting = (key, value) =>
+  q(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [key, JSON.stringify(value)]);
+
+/**
+ * opts.scheduled  — from cron: also runs (or continues) the daily full TagMango refresh
+ * opts.deadline   — epoch ms; the full refresh pauses there and resumes on the next scheduled run
+ */
+export async function runSync(source = "all", opts = {}) {
+  if (syncing || !(await acquireSyncLock())) return { skipped: true, reason: "A sync is already running" };
+  syncing = true;
+  const results = {};
+  try {
+    if (source === "all" || source === "zoom") {
+      results.zoom = await syncZoom({ accounts: loadZoomAccounts() });
+    }
+    if ((source === "all" || source === "tagmango") && process.env.TAGMANGO_API_KEY && process.env.TAGMANGO_HOST) {
+      // Every sync pulls recent subscribers (seconds). The full refresh (~13 min, catches refunds/revocations)
+      // runs once a day from the scheduled sync only, in deadline-sized chunks that resume via a saved cursor.
+      const last = await q1(`SELECT value FROM settings WHERE key = 'tagmango_last_full'`);
+      const cursor = (await q1(`SELECT value FROM settings WHERE key = 'tagmango_full_cursor'`))?.value;
+      const due = !last || Date.now() - new Date(last.value.at).getTime() > 20 * 3600_000;
+      const full = opts.fullTagMango || (opts.scheduled && (due || !!cursor));
+      const run = await q1(`INSERT INTO sync_runs (source) VALUES ('TagMango') RETURNING id`);
+      try {
+        const recent = await syncSubscribers({ full: false });
+        let note = `Recent subscribers: ${recent.fetched.toLocaleString("en-US")} rows · ${recent.saved.toLocaleString("en-US")} learners saved`;
+        let saved = recent.saved;
+        const r = { recent };
+        if (full) {
+          const startPage = cursor?.page || 1;
+          const f = await syncSubscribers({ full: true, startPage, deadline: opts.deadline ?? Infinity });
+          r.full = f;
+          saved += f.saved;
+          const soFar = (startPage > 1 ? cursor.saved || 0 : 0) + f.saved;
+          if (f.done) {
+            await saveSetting("tagmango_last_full", { at: new Date().toISOString(), saved: soFar });
+            await q(`DELETE FROM settings WHERE key = 'tagmango_full_cursor'`);
+            note += ` · Full refresh finished (${soFar.toLocaleString("en-US")} learners)`;
+          } else {
+            await saveSetting("tagmango_full_cursor", { page: f.nextPage, saved: soFar, startedAt: cursor?.startedAt || new Date().toISOString() });
+            note += ` · Full refresh in progress: page ${f.nextPage - 1}${f.total ? ` of ${Math.ceil(f.total / 100)}` : ""}, continues next sync`;
+          }
+        }
+        await q(`UPDATE sync_runs SET finished_at = now(), status = 'Synced', records = $2, note = $3 WHERE id = $1`, [run.id, saved, note]);
+        results.tagmango = r;
+      } catch (e) {
+        await q(`UPDATE sync_runs SET finished_at = now(), status = 'Sync failed', error = $2 WHERE id = $1`, [run.id, e.message]);
+        results.tagmango = { error: e.message };
+      }
+    } else if ((source === "all" || source === "tagmango") && process.env.TAGMANGO_PULL_URL) {
+      const r = await pullLearners();
+      results.tagmango = r;
+    } else if (source === "tagmango") {
+      results.tagmango = { skipped: true, reason: "TAGMANGO_API_KEY / TAGMANGO_HOST not set; use Import CSV instead." };
+    }
+    return results;
+  } finally {
+    syncing = false;
+    await releaseSyncLock().catch(() => {});
+    store.invalidate();
+  }
+}
+
+export function createApp() {
+  const app = express();
+  app.disable("x-powered-by");
+  // Same security headers as vercel.json (production serves the page from Vercel's static hosting)
+  app.use((req, res, next) => {
+    res.set({ "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY" });
+    next();
+  });
+  app.use(express.json({ limit: "25mb" }));
+
+  // Scheduled sync (Vercel Cron / Supabase pg_cron). Vercel functions stop at 300 s, so the
+  // TagMango full refresh gets a deadline and resumes on the next call.
+  app.all("/api/cron/sync", h(async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    const given = String(req.headers.authorization || "").replace(/^Bearer /, "");
+    if (!secret || given.length !== secret.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
+      return res.status(401).json({ error: "unauthorized" });
+    }
+    res.json({ results: await runSync("all", { scheduled: true, deadline: Date.now() + 200_000 }) });
+  }));
+
+  // Public: TagMango webhook (secret in the URL because TagMango doesn't sign requests)
+  app.post("/api/webhooks/tagmango", h(async (req, res) => {
+    const secret = process.env.TAGMANGO_WEBHOOK_SECRET;
+    const given = String(req.query.secret || "");
+    if (!secret || given.length !== secret.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
+      return res.status(401).json({ error: "bad secret" });
+    }
+    const out = await handleWebhook(req.body);
+    store.invalidate();
+    res.json({ ok: true, ...out });
+  }));
+
+  app.use("/api", loadUser);
+  // Batch, learner, meeting and user ids are numbers; anything else is "not found", not a server error
+  // (session ids like "1-practice_p1-2026-12-10" are text and are left alone)
+  app.param("id", (req, res, next, id) => {
+    if (req.path.startsWith("/api/sessions/")) return next();
+    if (idOf(id) == null) return res.status(404).json({ error: "Not found" });
+    next();
+  });
+  app.post("/api/auth/login", h(login));
+  app.post("/api/auth/logout", h(logout));
+  app.get("/api/auth/me", requireRole(), (req, res) => res.json({ user: publicUser(req.user) }));
+
+  // ---------- Read ----------
+  // First screen: only small queries, so the app opens at once. Alerts and the unmatched count need the
+  // full batch model, so they come from /api/bootstrap/extra a moment later.
+  app.get("/api/bootstrap", requireRole(), h(async (req, res) => {
+    const defaultBatchId = await store.defaultBatchId();
+    store.warmUp(); // start building the current batch now, in the background
+    const [lastSyncedIso, rules, batches, sources] = await Promise.all([store.lastSyncedIso(), store.getRules(), store.batchSummaries(), store.syncSources()]);
+    res.json({
+      user: publicUser(req.user),
+      meta: { today: await store.today(), lastSyncedIso, goalRetentionPct: 60, baselineRetentionPct: 48 },
+      rules,
+      // The only copy of the rule defaults is on the server; "Reset defaults" uses these
+      defaultRules: DEFAULT_RULES,
+      callLists: CALL_LISTS,
+      batches,
+      defaultBatchId,
+      sync: { sources, alerts: [] },
+      unmatchedCount: 0
+    });
+  }));
+  app.get("/api/bootstrap/extra", requireRole(), h(async (req, res) => {
+    const isAdmin = req.user.role === "Admin";
+    const defaultBatchId = await store.defaultBatchId();
+    res.json({
+      alerts: req.user.role === "Team member" ? [] : await store.alerts(defaultBatchId),
+      unmatchedCount: isAdmin ? await store.unmatchedCount() : 0
+    });
+  }));
+
+  const withBatch = fn => h(async (req, res) => {
+    const model = await store.getBatchModel(Number(req.params.id));
+    if (!model) return res.status(404).json({ error: "Batch not found" });
+    return fn(req, res, model);
+  });
+
+  app.get("/api/batches/:id/overview", requireRole("Admin", "Viewer"), h(async (req, res) => {
+    const out = await store.overview(Number(req.params.id));
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    res.json(out);
+  }));
+  app.get("/api/batches/:id/sessions", ADMIN, withBatch((req, res, m) => res.json({ sessions: m.sessions })));
+  app.get("/api/sessions/:id", ADMIN, h(async (req, res) => {
+    const s = await store.sessionDetail(req.params.id);
+    if (!s) return res.status(404).json({ error: "Session not found" });
+    const label = loadZoomAccounts().find(a => a.key === s.zoomAccount)?.label || s.zoomAccount;
+    res.json({ ...s, zoomAccountLabel: label });
+  }));
+  app.get("/api/batches/:id/learners", ADMIN, withBatch((req, res, m) => res.json({ learners: m.learners })));
+  app.get("/api/learners/search", ADMIN, h(async (req, res) => {
+    // % and _ are typed letters here, not wildcards (so "%%" doesn't list everyone)
+    const term = `%${String(req.query.q || "").trim().replace(/[\\%_]/g, c => "\\" + c)}%`;
+    if (term.length < 4) return res.json({ results: [] });
+    const results = await q(
+      `SELECT id, name, email, phone FROM learners
+        WHERE name ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1 ORDER BY name LIMIT 20`, [term]);
+    res.json({ results });
+  }));
+  const REGION_SQL = REGION_SQL_EXPR;
+  // Customers: every paid (or refunded) TagMango learner, searchable, filterable and paged. With `batchId`,
+  // each row says which flute they're in for that batch (Straight = Phase 1, Side = Phase 2), or none.
+  app.get("/api/customers", ADMIN, h(async (req, res) => {
+    const qs = req.query || {};
+    const limit = Math.min(Math.max(idOf(qs.limit) || 50, 1), 200);
+    const offset = Math.max(Number.parseInt(qs.offset, 10) || 0, 0);
+    const status = ["paid", "refunded"].includes(qs.status) ? qs.status : "all";
+    const where = [], params = [];
+    const add = (sql, v) => { params.push(v); where.push(sql.replace(/\?/g, `$${params.length}`)); };
+    const text = String(qs.q || "").trim().slice(0, 100);
+    if (text) add(`(l.name ILIKE ? OR l.email ILIKE ? OR l.phone ILIKE ?)`, `%${text.replace(/[\\%_]/g, c => "\\" + c)}%`);
+    if (status !== "all") add(`l.status = ?`, status);
+    if (["India", "Overseas"].includes(qs.region)) add(`${REGION_SQL} = ?`, qs.region);
+    if (qs.region === "Unknown") where.push(`${REGION_SQL} IS NULL`);
+    if (realDate(String(qs.paidFrom || ""))) add(`l.payment_date >= ?::date`, qs.paidFrom);
+    if (realDate(String(qs.paidTo || ""))) add(`l.payment_date <= ?::date`, qs.paidTo);
+    if (qs.called === "yes") where.push(`EXISTS (SELECT 1 FROM call_logs c WHERE c.learner_id = l.id)`);
+    if (qs.called === "no") where.push(`NOT EXISTS (SELECT 1 FROM call_logs c WHERE c.learner_id = l.id)`);
+    // In / not in the chosen batch (from its roster). Filtering needs the batch built; just showing the
+    // column uses it only if it's ready, so the list itself never waits for the heavy batch model.
+    const bid = idOf(qs.batchId);
+    const inBatch = ["yes", "no", "Phase 1", "Phase 2"].includes(qs.inBatch) ? qs.inBatch : "any";
+    // New or repeat (in the chosen batch's Straight Flute): Repeat = came to an earlier batch's Straight before
+    const type = ["New", "Repeat"].includes(qs.type) ? qs.type : "all";
+    const model = !bid ? null : inBatch !== "any" || type !== "all" ? await store.getBatchModel(bid) : store.readyBatchModel(bid);
+    const phaseOf = new Map((model ? model.learners : []).map(l => [l.id, l.phase]));
+    const typeOf = new Map((model ? model.learners.filter(l => l.phase === "Phase 1") : []).map(l => [l.id, l.type]));
+    if (inBatch !== "any" && model) {
+      const ids = [...phaseOf].filter(([, ph]) => inBatch === "yes" || inBatch === "no" || ph === inBatch).map(([id]) => id);
+      add(`${inBatch === "no" ? "NOT " : ""}(l.id = ANY(?::int[]))`, ids);
+    }
+    if (type !== "all" && model) add(`l.id = ANY(?::int[])`, [...typeOf].filter(([, t]) => t === type).map(([id]) => id));
+    const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const order = { oldest: "l.payment_date ASC NULLS LAST, l.id ASC", name: "lower(l.name) ASC NULLS LAST, l.id ASC" }[qs.sort] || "l.payment_date DESC NULLS LAST, l.id DESC";
+    const total = (await q1(`SELECT count(*)::int AS n FROM learners l ${w}`, params)).n;
+    const rows = await q(
+      `SELECT l.id, l.name, l.email, l.phone, l.country, to_char(l.payment_date, 'YYYY-MM-DD') AS "paymentDate", l.status, l.platform,
+              ${REGION_SQL} AS region,
+              (SELECT count(*)::int FROM call_logs c WHERE c.learner_id = l.id) AS "callCount"
+         FROM learners l ${w} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params);
+    res.json({ total, limit, offset, batchInfo: !!model, rows: rows.map(r => ({ ...r, batchPhase: phaseOf.get(r.id) || null, batchType: typeOf.get(r.id) || null })) });
+  }));
+  app.get("/api/learners/:id", ADMIN, h(async (req, res) => {
+    const p = await store.learnerProfile(Number(req.params.id), Number(req.query.batchId));
+    if (!p) return res.status(404).json({ error: "Learner not found" });
+    res.json(p);
+  }));
+  app.get("/api/batches/:id/journey", requireRole("Admin", "Viewer"), h(async (req, res) => {
+    // ?flute=side: this batch's Side Flute people with all 14 weeks; default: the group that started here
+    const out = req.query.flute === "side" ? await store.sideJourney(Number(req.params.id)) : await store.journey(Number(req.params.id));
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    res.json(out);
+  }));
+  app.get("/api/batches/:id/lists", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const out = await store.lists(Number(req.params.id));
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    // Latest call per learner, so the call list shows who has already been called
+    const today = await store.today();
+    const calls = await q(
+      `SELECT DISTINCT ON (learner_id) learner_id AS "learnerId", outcome, reason, follow_up::text AS "followUp", note,
+              caller_name AS "callerName", caller_id AS "callerId", called_at AS "calledAt",
+              (called_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date AS "calledToday",
+              count(*) OVER (PARTITION BY learner_id)::int AS "callCount",
+              -- Two no-answers in 5 days: stop for that week. Three in total: send a message instead.
+              count(*) FILTER (WHERE outcome = 'No answer' AND called_at > now() - interval '5 days') OVER (PARTITION BY learner_id)::int AS "noAnswer5d",
+              count(*) FILTER (WHERE outcome = 'No answer') OVER (PARTITION BY learner_id)::int AS "noAnswerTotal"
+         FROM call_logs ORDER BY learner_id, called_at DESC`, [today]);
+    // Follow-ups due today or overdue (the latest call's date wins; a call made today clears it)
+    const due = calls.filter(c => c.followUp && c.followUp <= today && !c.calledToday && c.outcome !== "Asked not to be called");
+    const dueLearners = due.length ? await q(`SELECT id, name, phone, email FROM learners WHERE id = ANY($1)`, [due.map(c => c.learnerId)]) : [];
+    const followUpsDue = dueLearners.map(l => ({ ...l, followUp: due.find(c => c.learnerId === l.id).followUp }))
+      .sort((a, b) => a.followUp.localeCompare(b.followUp));
+    res.json({ ...out, today, followUpsDue, calls: Object.fromEntries(calls.map(c => [c.learnerId, c])) });
+  }));
+
+  // ---------- Call outcomes (a person calls; the reason is logged; attendance is never rewritten) ----------
+  app.get("/api/calls/options", requireRole("Admin", "Team member"), (req, res) => res.json({ outcomes: CALL_OUTCOMES, reasons: CALL_REASONS, wantsRepeat: WANTS_REPEAT, nextLevel: NEXT_LEVEL, lists: CALL_LISTS }));
+  // This week's calls and last week's calls → who came back on Sunday, top reasons, next-level answers
+  app.get("/api/batches/:id/call-stats", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const out = await store.callStats(Number(req.params.id));
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    res.json(out);
+  }));
+  app.get("/api/learners/:id/calls", requireRole("Admin", "Team member"), h(async (req, res) => {
+    res.json({ calls: await q(
+      `SELECT id, outcome, reason, follow_up::text AS "followUp", note, caller_name AS "callerName", called_at AS "calledAt", phase, batch_id AS "batchId"
+         FROM call_logs WHERE learner_id = $1 ORDER BY called_at DESC`, [Number(req.params.id)]) });
+  }));
+  app.post("/api/calls", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const b = req.body || {};
+    if (idOf(b.learnerId) == null) throw bad("Pick a learner");
+    const learner = await q1(`SELECT id, email, phone FROM learners WHERE id = $1`, [idOf(b.learnerId)]);
+    if (!learner) throw bad("Learner not found", 404);
+    if (!CALL_OUTCOMES.includes(b.outcome)) throw bad("Pick an outcome");
+    if (b.reason && !CALL_REASONS.includes(b.reason)) throw bad("Unknown reason");
+    if (b.followUp && !realDate(String(b.followUp))) throw bad("Follow-up date must be a real date (YYYY-MM-DD)");
+    // "Will rejoin" needs a date to check on, otherwise "came back after a call" can never be measured
+    if (b.outcome === "Reached – will rejoin" && !b.followUp) throw bad("Set a follow-up date: the Sunday they said they will come");
+    if (b.wantsRepeat && !WANTS_REPEAT.includes(b.wantsRepeat)) throw bad("Wants to repeat must be Yes or No");
+    if (b.nextLevel && !NEXT_LEVEL.includes(b.nextLevel)) throw bad("Unknown next-level answer");
+    const callList = CALL_LISTS.some(l => l.key === b.callList) ? b.callList : null;
+    const row = await q1(
+      `INSERT INTO call_logs (learner_id, batch_id, phase, caller_id, caller_name, outcome, reason, follow_up, note, wants_repeat, next_level, call_list)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [learner.id, idOf(b.batchId), b.phase || null, req.user.id, req.user.name || req.user.email,
+       b.outcome, b.reason || null, b.followUp || null, String(b.note || "").slice(0, 1000) || null,
+       b.wantsRepeat || null, b.nextLevel || null, callList]);
+    // "Asked not to be called" goes straight onto the do-not-contact list
+    if (b.outcome === "Asked not to be called") {
+      for (const key of [normEmail(learner.email) && `email:${normEmail(learner.email)}`, phoneKey(learner.phone) && `phone:${phoneKey(learner.phone)}`].filter(Boolean)) {
+        await q(`INSERT INTO dnc (key, note) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [key, `Asked on a call (${req.user.name || req.user.email})`]);
+      }
+      store.invalidate();
+    }
+    res.json({ id: row.id });
+  }));
+  // ---------- Lead journey: touches marked by hand + calls + Zoom sessions, with counts ----------
+  const ACTIVITY_ACTIONS = {
+    whatsapp: ["Sent a message", "They replied", "They wrote to us"],
+    email: ["Sent an email", "They opened it", "They clicked a link", "They replied"],
+    meeting: ["Met in person", "Video call"],
+    note: ["Note"]
+  };
+  app.get("/api/activity/options", requireRole("Admin", "Team member"), (req, res) => res.json({ actions: ACTIVITY_ACTIONS }));
+  app.post("/api/activities", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const b = req.body || {};
+    if (idOf(b.learnerId) == null) throw bad("Pick a learner");
+    const learner = await q1(`SELECT id FROM learners WHERE id = $1`, [idOf(b.learnerId)]);
+    if (!learner) throw bad("Learner not found", 404);
+    if (!ACTIVITY_ACTIONS[b.channel]) throw bad("Pick WhatsApp, email, meeting or note");
+    if (!ACTIVITY_ACTIONS[b.channel].includes(b.action)) throw bad("Pick what happened");
+    const note = String(b.note || "").trim().slice(0, 1000);
+    if (b.channel === "note" && !note) throw bad("Write the note");
+    const row = await q1(
+      `INSERT INTO activity_logs (learner_id, batch_id, channel, action, note, by_id, by_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [learner.id, idOf(b.batchId), b.channel, b.action, note || null, req.user.id, req.user.name || req.user.email]);
+    res.json({ id: row.id });
+  }));
+  app.get("/api/learners/:id/journey", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const id = Number(req.params.id);
+    const learner = await q1(`SELECT id FROM learners WHERE id = $1`, [id]);
+    if (!learner) throw bad("Learner not found", 404);
+    const calls = await q(`SELECT id, outcome, reason, follow_up::text AS "followUp", note, caller_name AS "by", called_at AS "at" FROM call_logs WHERE learner_id = $1`, [id]);
+    const acts = await q(`SELECT id, channel, action, note, by_name AS "by", created_at AS "at" FROM activity_logs WHERE learner_id = $1`, [id]);
+    const sessions = await store.learnerSessions(id);
+    const life = await store.learnerLifeEvents(id);
+    const cnt = (ch, a) => acts.filter(x => x.channel === ch && (!a || x.action === a)).length;
+    const counts = {
+      calls: calls.length,
+      whatsapp: cnt("whatsapp"),
+      emailsSent: cnt("email", "Sent an email"), emailsOpened: cnt("email", "They opened it"), emailsClicked: cnt("email", "They clicked a link"), emailsReplied: cnt("email", "They replied"),
+      meetings: cnt("meeting"), notes: cnt("note"),
+      sessions: sessions.filter(s => s.came).length,
+      missedSundays: life.filter(x => x.kind === "missed").length,
+      registrations: life.filter(x => x.kind === "registered").length
+    };
+    const items = [
+      ...calls.map(x => ({ kind: "call", at: new Date(x.at).toISOString(), title: `Call: ${x.outcome}`, detail: [x.reason, x.followUp ? `follow up ${x.followUp}` : null].filter(Boolean).join(" · "), note: x.note, by: x.by })),
+      ...acts.map(x => ({ kind: x.channel, at: new Date(x.at).toISOString(), title: x.channel === "note" ? "Note" : `${{ whatsapp: "WhatsApp", email: "Email", meeting: "Meeting" }[x.channel]}: ${x.action}`, note: x.note, by: x.by })),
+      ...life,
+      ...sessions.map(s => ({ kind: "session", at: new Date(`${s.date}T${/^\d{1,2}:\d{2}$/.test(s.startTime || "") ? s.startTime.padStart(5, "0") : "00:00"}:00+05:30`).toISOString(), title: `${s.came ? "Came to" : "Joined"} ${s.type}, week ${s.week}`, detail: `${s.minutes} min · ${s.batch} batch`, came: s.came }))
+    ].sort((a, b) => b.at.localeCompare(a.at));
+    res.json({ counts, items: items.slice(0, 150), total: items.length });
+  }));
+
+  app.get("/api/batches/:id/review", ADMIN, h(async (req, res) => {
+    const items = await store.reviewItems(Number(req.params.id));
+    if (!items) return res.status(404).json({ error: "Batch not found" });
+    res.json({ items, fuzzyLinks: await store.fuzzyLinks(Number(req.params.id)) });
+  }));
+  app.get("/api/sync", ADMIN, h(async (req, res) => {
+    res.json({ sources: await store.syncSources(), alerts: await store.alerts(await store.defaultBatchId()), logs: await store.syncLogs() });
+  }));
+  app.get("/api/settings", ADMIN, h(async (req, res) => {
+    const batches = (await q(`SELECT id, name, to_char(start_date, 'YYYY-MM-DD') AS "startDate", break_weeks AS "breakWeeksJson" FROM batches ORDER BY start_date DESC`))
+      .map(({ breakWeeksJson, ...b }) => { let breakWeeks = []; try { breakWeeks = JSON.parse(breakWeeksJson || "[]"); } catch { /* ignore */ } return { ...b, breakWeeks }; });
+    const meetings = await q(
+      `SELECT id, batch_id AS "batchId", slot, zoom_account AS "zoomAccount", meeting_id AS "meetingId",
+              registration_url AS "registrationUrl", topic, start_time AS "startTime", duration_min AS "durationMin",
+              resolve_error AS "resolveError" FROM batch_meetings ORDER BY id`);
+    const summaries = new Map((await store.batchSummaries()).map(b => [b.id, b]));
+    const tm = await q1(`SELECT count(*)::int AS n FROM learners`);
+    const lastEvent = await q1(`SELECT max(received_at) AS t FROM tagmango_events`);
+    res.json({
+      rules: await store.getRules(),
+      batches: batches.map(b => ({ ...b, status: summaries.get(b.id)?.status, meetings: meetings.filter(m => m.batchId === b.id) })),
+      zoomAccounts: loadZoomAccounts().map(({ key, label, connected }) => ({ key, label, connected })),
+      team: await q(`SELECT id, name, email, role, active FROM users ORDER BY id`),
+      dnc: (await q(`SELECT key, note, added_at FROM dnc ORDER BY added_at DESC`)).map(r => ({ key: r.key, note: r.note || "", addedAt: new Date(r.added_at).toISOString() })),
+      tagmango: {
+        webhookUrl: webhookUrl(), apiKeyConfigured: !!process.env.TAGMANGO_API_KEY, pullConfigured: !!process.env.TAGMANGO_PULL_URL,
+        learnersCount: tm.n, lastEventIso: lastEvent?.t ? new Date(lastEvent.t).toISOString() : null
+      }
+    });
+  }));
+
+  // ---------- Write ----------
+  // Export CSV and Copy numbers are Admin-only; every one is logged (who, what, how many rows, when)
+  app.post("/api/exports", ADMIN, h(async (req, res) => {
+    const b = req.body || {};
+    const kind = ["csv", "copy_numbers"].includes(b.kind) ? b.kind : null;
+    if (!kind) throw bad("kind must be csv or copy_numbers");
+    await q(`INSERT INTO export_logs (user_id, user_name, kind, what, rows) VALUES ($1, $2, $3, $4, $5)`,
+      [req.user.id, req.user.name || req.user.email, kind, String(b.what || "").slice(0, 200) || null, Number.isInteger(b.rows) ? b.rows : null]);
+    res.json({ ok: true });
+  }));
+  app.get("/api/exports", ADMIN, h(async (req, res) => {
+    res.json({ exports: await q(`SELECT id, user_name AS "userName", kind, what, rows, at FROM export_logs ORDER BY at DESC LIMIT 100`) });
+  }));
+
+  app.post("/api/review/resolve", ADMIN, h(async (req, res) => {
+    const { identityKey, action, learnerId } = req.body || {};
+    if (!identityKey || !["match", "not_learner", "skip", "no_fuzzy"].includes(action)) throw bad("identityKey and a valid action are required");
+    if (action === "match" && (idOf(learnerId) == null || !(await q1(`SELECT id FROM learners WHERE id = $1`, [idOf(learnerId)])))) throw bad("Unknown learner");
+    await q(
+      `INSERT INTO identity_links (identity_key, decision, learner_id, decided_by, decided_at) VALUES ($1, $2, $3, $4, now())
+       ON CONFLICT (identity_key) DO UPDATE SET decision = EXCLUDED.decision, learner_id = EXCLUDED.learner_id,
+         decided_by = EXCLUDED.decided_by, decided_at = now()`,
+      [identityKey, action, action === "match" ? Number(learnerId) : null, req.user.id]);
+    store.invalidate();
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/sync/run", ADMIN, h(async (req, res) => {
+    const source = ["zoom", "tagmango", "all"].includes(req.body?.source) ? req.body.source : "all";
+    res.json({ results: await runSync(source) });
+  }));
+
+  app.put("/api/settings/rules", ADMIN, h(async (req, res) => {
+    const rules = req.body?.rules;
+    if (rules != null && (typeof rules !== "object" || Array.isArray(rules))) throw bad("rules must be an object of setting: value");
+    res.json({ rules: await store.saveRules(rules || {}) });
+  }));
+
+  app.post("/api/batches", ADMIN, h(async (req, res) => {
+    const startDate = String(req.body?.startDate || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || weekday(startDate) !== 0) throw bad("Start date must be a Sunday (YYYY-MM-DD)");
+    if (await q1(`SELECT id FROM batches WHERE start_date = $1`, [startDate])) throw bad("A batch already starts on that date");
+    const b = await q1(`INSERT INTO batches (name, start_date) VALUES ($1, $2) RETURNING id`, [req.body?.name || null, startDate]);
+    store.invalidate();
+    res.json({ id: b.id });
+  }));
+  app.put("/api/batches/:id", ADMIN, h(async (req, res) => {
+    const { name, startDate, breakWeeks } = req.body || {};
+    if (startDate && (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || weekday(startDate) !== 0)) throw bad("Start date must be a Sunday");
+    let breaksJson = null;
+    if (breakWeeks !== undefined) {
+      if (!Array.isArray(breakWeeks)) throw bad("breakWeeks must be a list of Sundays");
+      const clean = [...new Set(breakWeeks.map(String).map(s => s.trim()).filter(Boolean))].sort();
+      for (const d of clean) if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || weekday(d) !== 0) throw bad(`Break weeks are Sundays (YYYY-MM-DD); ${d} isn't`);
+      if (clean.length > 4) throw bad("At most 4 break weeks per batch");
+      breaksJson = JSON.stringify(clean);
+    }
+    if (startDate && await q1(`SELECT id FROM batches WHERE start_date = $1 AND id <> $2`, [startDate, Number(req.params.id)])) throw bad("A batch already starts on that date");
+    await q(`UPDATE batches SET name = COALESCE($2, name), start_date = COALESCE($3::date, start_date), break_weeks = COALESCE($4, break_weeks) WHERE id = $1`,
+      [Number(req.params.id), name ?? null, startDate || null, breaksJson]);
+    store.invalidate();
+    res.json({ ok: true });
+  }));
+  app.delete("/api/batches/:id", ADMIN, h(async (req, res) => {
+    await q(`DELETE FROM batches WHERE id = $1`, [Number(req.params.id)]);
+    store.invalidate();
+    res.json({ ok: true });
+  }));
+
+  const meetingFields = (body, { partial = false } = {}) => {
+    const accounts = loadZoomAccounts().map(a => a.key);
+    const out = {};
+    if (!partial || body.slot !== undefined) {
+      if (!SLOTS[body.slot]) throw bad("slot must be learning_p1, learning_p2, practice_p1 or practice_p2");
+      out.slot = body.slot;
+    }
+    if (!partial || body.zoomAccount !== undefined) {
+      if (!accounts.includes(body.zoomAccount)) throw bad(`zoomAccount must be one of ${accounts.join(", ")}`);
+      out.zoom_account = body.zoomAccount;
+    }
+    if (!partial || body.ref !== undefined) {
+      const ref = parseMeetingRef(String(body.ref || ""));
+      if (!ref) throw bad("Enter a numeric Zoom meeting ID or a Zoom meeting/registration link");
+      out.meeting_id = ref.meetingId || null;
+      out.registration_url = ref.registrationUrl || null;
+      out.topic = null;
+      out.resolve_error = null;
+    }
+    if (body.startTime !== undefined) {
+      if (body.startTime && !/^\d{2}:\d{2}$/.test(body.startTime)) throw bad("startTime must be HH:MM");
+      out.start_time = body.startTime || null;
+    }
+    if (body.durationMin !== undefined) {
+      const n = body.durationMin === "" || body.durationMin == null ? null : Number(body.durationMin);
+      if (n != null && (!Number.isFinite(n) || n <= 0 || n > 600)) throw bad("durationMin must be minutes between 1 and 600");
+      out.duration_min = n == null ? null : Math.round(n);
+    }
+    return out;
+  };
+  app.post("/api/batches/:id/meetings", ADMIN, h(async (req, res) => {
+    if (!(await q1(`SELECT id FROM batches WHERE id = $1`, [Number(req.params.id)]))) throw bad("Batch not found", 404);
+    const f = meetingFields(req.body || {});
+    const cols = ["batch_id", ...Object.keys(f)];
+    const vals = [Number(req.params.id), ...Object.values(f)];
+    const row = await q1(`INSERT INTO batch_meetings (${cols.join(",")}) VALUES (${vals.map((_, i) => `$${i + 1}`).join(",")}) RETURNING id`, vals);
+    store.invalidate();
+    res.json({ id: row.id });
+  }));
+  app.put("/api/meetings/:id", ADMIN, h(async (req, res) => {
+    const f = meetingFields(req.body || {}, { partial: true });
+    const keys = Object.keys(f);
+    if (keys.length) {
+      await q(`UPDATE batch_meetings SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} WHERE id = $1`, [Number(req.params.id), ...Object.values(f)]);
+    }
+    store.invalidate();
+    res.json({ ok: true });
+  }));
+  app.delete("/api/meetings/:id", ADMIN, h(async (req, res) => {
+    await q(`DELETE FROM batch_meetings WHERE id = $1`, [Number(req.params.id)]);
+    store.invalidate();
+    res.json({ ok: true });
+  }));
+
+  const ROLES = ["Admin", "Team member", "Viewer"];
+  app.post("/api/users", ADMIN, h(async (req, res) => {
+    const { name, email, role, password } = req.body || {};
+    const e = normEmail(email);
+    if (!name || !e || !ROLES.includes(role)) throw bad("name, a valid email and a role are required");
+    if (!password || String(password).length < 8) throw bad("Password must be at least 8 characters");
+    if (await q1(`SELECT id FROM users WHERE email = $1`, [e])) throw bad("A user with that email already exists");
+    const u = await q1(`INSERT INTO users (name, email, role, password_hash) VALUES ($1, $2, $3, $4) RETURNING id`, [name, e, role, await hashPassword(password)]);
+    res.json({ id: u.id });
+  }));
+  app.put("/api/users/:id", ADMIN, h(async (req, res) => {
+    const id = Number(req.params.id);
+    const { name, role, active, password } = req.body || {};
+    if (role && !ROLES.includes(role)) throw bad("Unknown role");
+    if (id === req.user.id && (role && role !== "Admin" || active === false)) throw bad("You can't remove your own admin access");
+    if (password !== undefined && String(password).length < 8) throw bad("Password must be at least 8 characters");
+    await q(
+      `UPDATE users SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active),
+              password_hash = COALESCE($5, password_hash) WHERE id = $1`,
+      [id, name ?? null, role ?? null, typeof active === "boolean" ? active : null, password ? await hashPassword(password) : null]);
+    if (active === false || password) await q(`DELETE FROM auth_sessions WHERE user_id = $1`, [id]);
+    res.json({ ok: true });
+  }));
+  app.delete("/api/users/:id", ADMIN, h(async (req, res) => {
+    if (Number(req.params.id) === req.user.id) throw bad("You can't delete yourself");
+    await q(`DELETE FROM users WHERE id = $1`, [Number(req.params.id)]);
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/dnc", ADMIN, h(async (req, res) => {
+    let added = 0;
+    for (const line of String(req.body?.values || "").split(/[\n,;]+/)) {
+      const v = line.trim();
+      if (!v) continue;
+      const key = normEmail(v) ? `email:${normEmail(v)}` : (phoneKey(v).length >= 8 ? `phone:${phoneKey(v)}` : null);
+      if (!key) continue;
+      const r = await q(`INSERT INTO dnc (key, note) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING RETURNING key`, [key, String(req.body?.note || "").slice(0, 1000) || null]);
+      added += r.length;
+    }
+    store.invalidate();
+    res.json({ added });
+  }));
+  app.delete("/api/dnc/:key", ADMIN, h(async (req, res) => {
+    await q(`DELETE FROM dnc WHERE key = $1`, [req.params.key]);
+    store.invalidate();
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/learners/import", ADMIN, h(async (req, res) => {
+    if (!req.body?.csv) throw bad("csv is required");
+    const out = await importCsv(req.body.csv, { platform: req.body.platform || "TagMango" });
+    await q(`INSERT INTO sync_runs (source, finished_at, status, records, note) VALUES ('TagMango', now(), 'Synced', $1, $2)`,
+      [out.inserted + out.updated, `CSV import: ${out.inserted} new · ${out.updated} updated · ${out.skipped} skipped`]);
+    store.invalidate();
+    res.json(out);
+  }));
+  app.post("/api/tagmango/register-webhooks", ADMIN, h(async (req, res) => {
+    try {
+      res.json({ results: await registerWebhooks({ hookUrl: webhookUrl() }) });
+    } catch (e) {
+      throw bad(e.message);
+    }
+  }));
+
+  app.use("/api", aiRoutes()); // AI assistant + retention detail (server/ai-routes.js)
+  app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+  app.use(express.static(path.join(ROOT, "public"), { index: "index.html" }));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    const status = err.status || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: status >= 500 ? "Something went wrong on the server" : err.message });
+  });
+  return app;
+}
+
+// The hourly sync in production is Supabase pg_cron calling /api/cron/sync. A server started on a laptop
+// (npm start) used to sync too, so two laptops + pg_cron ran it three times an hour against the same
+// database. Now a local server only syncs on its own when LOCAL_SYNC=1 is set (e.g. a laptop-only database).
+function scheduleSync() {
+  if (process.env.LOCAL_SYNC !== "1") return;
+  const minutes = Number(process.env.SYNC_INTERVAL_MINUTES || 60);
+  if (!minutes) return;
+  const tick = async () => {
+    globalThis.__fgNextSyncAt = Date.now() + minutes * 60_000;
+    try { await runSync("all", { scheduled: true }); } catch (e) { console.error("Scheduled sync failed:", e.message); }
+  };
+  globalThis.__fgNextSyncAt = Date.now() + 60_000;
+  setTimeout(() => { tick(); setInterval(tick, minutes * 60_000); }, 60_000);
+}
+
+async function main() {
+  await initDb();
+  await ensureFirstAdmin();
+  const port = Number(process.env.PORT || 3000);
+  createApp().listen(port, () => console.log(`Freedom with AI CRM on http://localhost:${port}`));
+  store.warmUp();
+  scheduleSync();
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(e => { console.error(e); process.exit(1); });
+}

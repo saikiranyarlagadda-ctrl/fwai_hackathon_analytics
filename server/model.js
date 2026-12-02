@@ -666,18 +666,30 @@ export function buildBatchModel(input) {
       const seen = new Set();
       let minutesSum = 0, minutesN = 0, stayed = 0;
       for (let w = 1; w <= WEEKS; w++) {
-        const sun = held.find(s => s.week === w && s.type === "Sunday Hackathon");
+        // Every session of a type in the week counts together (FWAI can run two Sunday classes: a morning repeat
+        // and the evening class); a person's minutes are added up across them.
+        const typeParts = type => {
+          const ss = held.filter(x => x.week === w && x.type === type);
+          if (!ss.length) return null;
+          const byPerson = new Map();
+          for (const x of ss) for (const p of sessionDetail.get(x.id).participants) {
+            const cur = byPerson.get(p.personKey);
+            if (cur) cur.totalMinutes += p.totalMinutes; else byPerson.set(p.personKey, { ...p });
+          }
+          return [...byPerson.values()];
+        };
+        const sunParts = typeParts("Sunday Hackathon");
         const typeRate = (type, slot) => {
-          const s = held.find(x => x.week === w && x.type === type);
-          if (!s) return null;
-          const att = sessionDetail.get(s.id).participants.filter(p => inRegion(p) && paidP(p) && p.totalMinutes >= rules.attendedMinMinutes).length;
+          const ps = typeParts(type);
+          if (!ps) return null;
+          const att = ps.filter(p => inRegion(p) && paidP(p) && p.totalMinutes >= rules.attendedMinMinutes).length;
           return pct(att, cohort) ?? 0;
         };
         rates.sunday.push(typeRate("Sunday Hackathon", learningSlot));
         rates.tuesday.push(typeRate("Tuesday Practice", practiceSlot));
         rates.thursday.push(typeRate("Thursday Inner Circle", practiceSlot));
-        if (!sun) { weekly.push(null); weeklyUnmatched.push(null); weeklyRetained.push(null); continue; }
-        const everyone = sessionDetail.get(sun.id).participants.filter(inRegion);
+        if (!sunParts) { weekly.push(null); weeklyUnmatched.push(null); weeklyRetained.push(null); continue; }
+        const everyone = sunParts.filter(inRegion);
         weeklyUnmatched.push(everyone.filter(p => p.learnerId == null && p.totalMinutes >= rules.attendedMinMinutes).length);
         const parts = everyone.filter(paidP);
         const att = parts.filter(p => p.totalMinutes >= rules.attendedMinMinutes);

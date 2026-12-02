@@ -212,18 +212,23 @@ export function buildBatchModel(input) {
     }
   }
 
-  // ---------- Sessions: one per (slot, IST date); several Zoom instances on a day merge ----------
+  // ---------- Sessions: one per (slot, IST date, Zoom meeting); that meeting's instances on a day merge ----------
+  // FWAI runs a new Zoom link per mission and sometimes two classes on one day (an 8:30 AM repeat + the 7 PM
+  // class), so each meeting is its own session. Sessions that were expected but never ran stay one per slot/date.
   const sessions = new Map();
-  const sessionIdFor = (slot, date) => `${batch.id}-${slot}-${date}`;
+  const sessionIdFor = (slot, date, meetingId) => `${batch.id}-${slot}-${date}${meetingId ? "-" + String(meetingId).replace(/\s/g, "") : ""}`;
   const cal = batchCalendar(batch);
   const instanceSession = new Map();
+  const rowsPerInstance = new Map();
+  for (const r of rows) rowsPerInstance.set(r.instanceUuid, (rowsPerInstance.get(r.instanceUuid) || 0) + 1);
   for (const inst of instances) {
     const m = meetingById.get(inst.batchMeetingId);
     if (!m) continue;
     const date = istDate(inst.startTime);
     const week = teachingWeekOf(cal, date);
     if (week == null) continue; // belongs to another cycle
-    const id = sessionIdFor(m.slot, date);
+    const multi = meetings.filter(x => x.slot === m.slot).length > 1;
+    const id = sessionIdFor(m.slot, date, multi ? m.meetingId : null);
     let s = sessions.get(id);
     if (!s) {
       s = {
@@ -231,23 +236,31 @@ export function buildBatchModel(input) {
         day: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][weekday(date)],
         type: sessionType(m.slot, date), zoomAccount: m.zoomAccount, meetingId: m.meetingId, hostEmail: m.hostEmail || null,
         startIso: inst.startTime, endIso: inst.endTime || null, hasData: true, instanceCount: 0, rowCount: 0,
-        scheduledTime: m.startTime || null, scheduledDuration: m.durationMin || null
+        scheduledTime: m.startTime || null, scheduledDuration: m.durationMin || null, insts: []
       };
       sessions.set(id, s);
     }
     s.instanceCount++;
-    // A host test-start or quick restart (< 3 min) must not move the session's start or end
-    const micro = inst.endTime && minutesBetween(inst.startTime, inst.endTime) < 3;
-    if (!micro && s.onlyMicro !== false) { s.startIso = inst.startTime; s.endIso = inst.endTime || null; s.onlyMicro = false; }
-    else if (!micro) {
-      if (new Date(inst.startTime) < new Date(s.startIso)) s.startIso = inst.startTime;
-      if (inst.endTime && (!s.endIso || new Date(inst.endTime) > new Date(s.endIso))) s.endIso = inst.endTime;
-    } else if (s.onlyMicro !== false) {
-      s.onlyMicro = true;
-      if (new Date(inst.startTime) < new Date(s.startIso)) s.startIso = inst.startTime;
-      if (inst.endTime && (!s.endIso || new Date(inst.endTime) > new Date(s.endIso))) s.endIso = inst.endTime;
-    }
+    s.insts.push(inst);
     instanceSession.set(inst.uuid, s);
+  }
+  // The session's window is its main instance (most participant rows, then the longest), plus any instance that
+  // overlaps it or continues within an hour of it. A host test-start or a room opened hours early never moves it.
+  for (const s of sessions.values()) {
+    const len = i => (i.endTime ? minutesBetween(i.startTime, i.endTime) : 0);
+    const main = [...s.insts].sort((x, y) => (rowsPerInstance.get(y.uuid) || 0) - (rowsPerInstance.get(x.uuid) || 0) || len(y) - len(x))[0];
+    let start = new Date(main.startTime), end = main.endTime ? new Date(main.endTime) : null;
+    for (const i of s.insts) {
+      if (i === main || !i.endTime || len(i) < 3) continue;
+      const is = new Date(i.startTime), ie = new Date(i.endTime);
+      const near = end ? is <= new Date(end.getTime() + 60 * 60000) && ie >= new Date(start.getTime() - 60 * 60000) : false;
+      if (!near) continue;
+      if (is < start) start = is;
+      if (ie > end) end = ie;
+    }
+    s.startIso = start.toISOString();
+    s.endIso = end ? end.toISOString() : null;
+    delete s.insts;
   }
 
   // Expected-but-missing sessions (future ones and ones Zoom hasn't returned yet).

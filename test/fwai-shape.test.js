@@ -41,3 +41,40 @@ test("fwai: an upcoming batch expects 6 Sunday hackathons and 6 Thursday Inner C
   assert.equal(count("Tuesday Practice"), 0);
   assert.deepEqual(r.rules, ["Sunday Hackathon", "Thursday Inner Circle"]);
 });
+
+test("fwai: a morning repeat and a room opened early never wipe out the 7:30 PM class", () => {
+  const r = fwai(`
+    import { buildBatchModel, DEFAULT_RULES } from "./server/model.js";
+    const batch = { id: 1, name: "Batch 10", startDate: "2026-10-11" };
+    const meetings = [
+      { id: 1, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "111", startTime: "08:30", durationMin: 180 }, // Mission 1 repeat
+      { id: 2, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "222", startTime: "19:30", durationMin: 180 }, // Mission 2
+      { id: 3, slot: "practice_p1", zoomAccount: "zoom1", meetingId: "333", startTime: "19:30", durationMin: 90 }   // Inner Circle
+    ];
+    const at = (d, t) => new Date(d + "T" + t + ":00+05:30").toISOString();
+    const instances = [
+      { uuid: "rep", batchMeetingId: 1, startTime: at("2026-10-18", "08:35"), endTime: at("2026-10-18", "11:40") },
+      { uuid: "m2", batchMeetingId: 2, startTime: at("2026-10-18", "18:55"), endTime: at("2026-10-19", "00:10") },
+      { uuid: "icTest", batchMeetingId: 3, startTime: at("2026-10-22", "07:44"), endTime: at("2026-10-22", "07:58") },
+      { uuid: "ic", batchMeetingId: 3, startTime: at("2026-10-22", "19:10"), endTime: at("2026-10-22", "21:25") },
+      { uuid: "icMore", batchMeetingId: 3, startTime: at("2026-10-22", "21:27"), endTime: at("2026-10-22", "22:12") }
+    ];
+    const row = (uuid, email, d, a, b) => ({ instanceUuid: uuid, name: email, email, joinTime: at(d, a), leaveTime: at(d, b) });
+    const rows = [
+      row("rep", "asha@x.com", "2026-10-18", "08:40", "10:00"),
+      row("m2", "ravi@x.com", "2026-10-18", "19:30", "21:30"),
+      row("icTest", "host2@x.com", "2026-10-22", "07:45", "07:50"),
+      row("ic", "ravi@x.com", "2026-10-22", "19:15", "20:30"), row("ic", "asha@x.com", "2026-10-22", "19:20", "19:50"),
+      row("icMore", "ravi@x.com", "2026-10-22", "21:30", "21:45")
+    ];
+    const learners = [{ id: 1, name: "Asha", email: "asha@x.com", status: "paid", paymentDate: "2026-10-01" }, { id: 2, name: "Ravi", email: "ravi@x.com", status: "paid", paymentDate: "2026-10-01" }];
+    const m = buildBatchModel({ batch, meetings, instances, rows, registrants: [], learners, links: new Map(), dnc: new Set(), rules: DEFAULT_RULES, today: "2026-12-02" });
+    const held = m.sessions.filter(s => s.status === "Synced").map(s => ({ date: s.date, type: s.type, joined: s.joined, paid: s.paidAttended, start: s.startTime }));
+    console.log(JSON.stringify(held));`);
+  const sun = r.filter(s => s.date === "2026-10-18");
+  assert.equal(sun.length, 2, "repeat and Mission 2 are two sessions");
+  assert.ok(sun.every(s => s.paid === 1), JSON.stringify(sun));
+  const ic = r.find(s => s.date === "2026-10-22" && s.type === "Thursday Inner Circle");
+  assert.equal(ic.paid, 2, JSON.stringify(ic)); // both stayed 20+ min in the 7 PM class
+  assert.equal(ic.start, "19:10"); // the 7:44 AM room opening didn't move the start
+});

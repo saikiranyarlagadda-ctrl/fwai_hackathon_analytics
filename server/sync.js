@@ -163,7 +163,8 @@ async function syncAccount(account, client, now, log) {
         });
         ok++;
       } catch (e) {
-        if (!isWebinarError(e)) fail(`Meeting ${meetingId} registrants`, e);
+        // FWAI deletes a mission's meeting after it ran: its attendance report stays, its registrant list is gone
+        if (!isWebinarError(e) && !isDeletedMeeting(e)) fail(`Meeting ${meetingId} registrants`, e);
       }
     }
   } catch (e) {
@@ -182,6 +183,7 @@ async function syncAccount(account, client, now, log) {
 /** Re-pull one instance's participant report; returns the number of rows written. */
 // Zoom answers meeting endpoints for a webinar with "Cannot access webinar info"
 const isWebinarError = e => /webinar/i.test(e?.message || "");
+const isDeletedMeeting = e => /Meeting does not exist/i.test(e?.message || "");
 
 async function pullReport(client, uuid, now, webinarIds, meetingId) {
   let report = {}, participants;

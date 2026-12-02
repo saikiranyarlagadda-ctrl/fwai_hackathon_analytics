@@ -37,8 +37,9 @@ export const PRACTICE_OFFSETS = String(process.env.PRACTICE_DAYS || "4").split("
 export const LEARNING_DAYS = String(process.env.LEARNING_DAYS || "0,6").split(",").map(Number);
 // Freedom with AI' own Zoom logins (host / co-host) — never counted as attendees
 export const STAFF_EMAIL_DOMAINS = ["freedomwithai.com", "igaccelerators.com"];
-// The Zoom account's own host logins that aren't on a company domain
-export const STAFF_EMAILS = ["aavinash97@gmail.com"];
+// Team logins that aren't on a company domain (e.g. a founder's personal email), comma-separated in STAFF_EMAILS.
+// Kept in the environment, not in the code: personal addresses don't belong in the repo.
+export const STAFF_EMAILS = String(process.env.STAFF_EMAILS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
 export const isStaffEmail = email => {
   const e = String(email || "").trim().toLowerCase();
   return STAFF_EMAILS.includes(e) || STAFF_EMAIL_DOMAINS.some(d => e.endsWith("@" + d));

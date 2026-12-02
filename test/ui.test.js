@@ -32,9 +32,9 @@ test("ui: no light/dark toggle anywhere (light only)", () => {
   assert.match(html, /color-scheme: light/);
 });
 
-test("ui: the header says Freedom with AI without 'Office'", () => {
+test("ui: the header shows the Freedom with AI logo, without 'Office'", () => {
   assert.doesNotMatch(script, /<span class="ab-sub">Office<\/span>/);
-  assert.match(script, /<span class="ab-name">Freedom with AI<\/span>/);
+  assert.match(script, /<img class="ab-logo" src="\/brand\/fwai-logo.png"[^>]*alt="Freedom with AI"/);
 });
 
 test("ui: Hackathon menu has the one Gold Hackathon track (no Both / Phase 2), then Customers", () => {

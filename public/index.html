@@ -4,13 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Freedom with AI CRM · Gold Hackathon Attendance &amp; Retention</title>
-  <meta name="description" content="Gold Hackathon Attendance &amp; Retention CRM module for Freedom with AI: tracking 14-week live Zoom cohorts, TagMango learner matching, retention cohorts, and actionable lists." />
+  <meta name="description" content="Gold Hackathon Attendance &amp; Retention CRM module for Freedom with AI: tracking 6-week live Zoom batches, TagMango learner matching, retention cohorts, and actionable lists." />
   <meta property="og:title" content="Freedom with AI CRM" />
   <meta property="og:description" content="Gold Hackathon Attendance &amp; Retention CRM module for Freedom with AI." />
   <meta property="og:type" content="website" />
+  <meta property="og:image" content="/brand/fwai-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:wght@600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/png" href="/brand/fwai-mark-64.png" />
+  <link rel="apple-touch-icon" href="/brand/fwai-mark-256.png" />
+  <meta name="theme-color" content="#121B5A" />
   <!-- Chart.js pinned to one version with an integrity hash: a new release or a CDN problem can't change or break the charts -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous"></script>
   <style>
@@ -2764,7 +2768,7 @@
     .chat-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #ECE3D4; background: #fff; }
     .chat-form textarea { flex: 1; resize: none; border: 1px solid var(--border-subtle); border-radius: 12px; padding: 9px 12px; font: inherit; font-size: 14px; max-height: 120px; outline: 0; }
     .chat-form textarea:focus { border-color: var(--accent); }
-    .chat-form .btn { height: 40px; width: 44px; padding: 0; justify-content: center; background: #0F5B45; border-color: #0F5B45; }
+    .chat-form .btn { height: 40px; width: 44px; padding: 0; justify-content: center; background: #121B5A; border-color: #121B5A; }
     @media (max-width: 860px) {
       /* Phones: "Ask" lives in the bottom bar, so no floating bubble sits over cards, tables or the Phone column */
       body:has(.tabbar) .chat-fab-wrap, body:has(.tabbar) .chat-tab { display: none; }
@@ -2866,6 +2870,57 @@
     .cust-tools .cf { flex-direction: row; align-items: center; gap: 8px; margin-left: auto; }
 
     [hidden] { display: none !important; } /* folded parts stay folded whatever their own display style */
+  
+    /* =========================================================================
+       Freedom with AI brand (freedomwithai.com): navy #121B5A, mint #04E2A8, blue #188BF6,
+       red #FD3F3F, Space Grotesk headings. Sits on top of the Office skin above; replaces its wood finish.
+       ========================================================================= */
+    :root {
+      --fwai-navy: #121B5A; --fwai-navy-2: #1C2A80; --fwai-mint: #04E2A8; --fwai-mint-dark: #02866A; --fwai-blue: #188BF6; --fwai-red: #FD3F3F;
+      --fg-canvas: #F5F7FB; --fg-maple: #121B5A; --fg-maple-rail: #FFFFFF; --fg-maple-line: #E3E7F0; --fg-ink: #121B5A; --fg-ink-2: #5B6487;
+      --bg-canvas: #F5F7FB; --bg-surface-subtle: #F2F5FA; --bg-surface-hover: #EEF2F9; --border-subtle: #E3E7F0; --border-strong: #CDD4E4;
+      --accent: #121B5A; --accent-hover: #0B1240; --accent-soft: #E5FBF4; --accent-soft-text: #02664F;
+      --wood-maple-v: none; --wood-maple-h: none; --wood-walnut: none; --accent-ring: rgba(4, 226, 168, .40);
+    }
+    h1, h2, h3, .card-title, .page-head h1, .kpi-primary, .fg-hero h2, .ab-name, .auth-brand-name { font-family: 'Space Grotesk', 'Inter', sans-serif; }
+    .appbar { background: var(--fwai-navy); background-image: none; border-bottom: 3px solid var(--fwai-mint); color: #FFFFFF; }
+    .ab-brand { color: #FFFFFF; }
+    .ab-logo { height: 40px; width: auto; border-radius: 8px; display: block; }
+    .ab-name { font: 600 15px/1 'Space Grotesk', sans-serif; letter-spacing: .02em; color: var(--fwai-mint); }
+    .ab-sub { color: #B9C2E8; border-left-color: rgba(255,255,255,.22); }
+    .ab-search input { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.22); color: #FFFFFF; }
+    .ab-search input::placeholder, .ab-search-ico, .ab-search kbd { color: #B9C2E8; }
+    .ab-search kbd { background: transparent; border-color: rgba(255,255,255,.25); }
+    .ab-search input:focus { background: #FFFFFF; color: var(--fwai-navy); border-color: var(--fwai-mint); box-shadow: 0 0 0 3px rgba(4,226,168,.28); }
+    .ab-end .sync-chip { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.22); color: #FFFFFF; }
+    .ab-ico { color: #FFFFFF; }
+    @media (hover: hover) { .ab-ico:hover { background: rgba(255,255,255,.12); } }
+    .appbar .avatar-circle { background: var(--fwai-mint); color: var(--fwai-navy); }
+    .app-body .sidebar { background: #FFFFFF; background-image: none; border-right: 1px solid var(--border-subtle); }
+    .nav-item { color: #27306B; }
+    .nav-item .nav-icon { color: #7A83A8; }
+    @media (hover: hover) { .nav-item:hover:not(.disabled) { background: #F2F5FA; color: var(--fwai-navy); } }
+    .nav-item.active { background: var(--accent-soft); color: var(--fwai-navy); box-shadow: inset 3px 0 0 var(--fwai-mint); }
+    .nav-item.active .nav-icon { color: var(--fwai-mint-dark); }
+    .nav-badge { background: var(--accent-soft); color: var(--accent-soft-text); }
+    .btn-primary { background: var(--fwai-navy); border-color: var(--fwai-navy); color: #FFFFFF; }
+    @media (hover: hover) { .btn-primary:hover { background: var(--fwai-navy-2); border-color: var(--fwai-navy-2); } }
+    .fg-hero { background: linear-gradient(120deg, #121B5A 0%, #1C2A80 62%, #0E6F78 100%); background-image: linear-gradient(120deg, #121B5A 0%, #1C2A80 62%, #0E6F78 100%); color: #FFFFFF; }
+    .fg-kick { color: var(--fwai-mint); }
+    .fg-hero h2 { color: #FFFFFF; } .fg-hero p { color: #D5DBF5; }
+    .fg-hero .fg-hero-btn, .fg-hero .fg-hero-btn.btn-primary { background: var(--fwai-mint); border-color: var(--fwai-mint); color: var(--fwai-navy); }
+    @media (hover: hover) { .fg-hero .fg-hero-btn:hover { background: #3DF0C2; border-color: #3DF0C2; color: var(--fwai-navy); } }
+    .also-ic, .sess-next { background: var(--accent-soft); color: var(--fwai-mint-dark); }
+    .sess-bar span { background: #9EEFD8; } .sess-bar span.strong { background: var(--fwai-mint-dark); }
+    .lw-views { background: #FAFBFE; }
+    .data-table th { color: #5B6487; }
+    .auth-mark-img { width: 44px; height: 44px; border-radius: 12px; background: #E8FAF4; padding: 4px; flex: none; }
+    @media (max-width: 760px) { .page-top { background: #FFFFFF; background-image: none; border-bottom-color: var(--border-subtle); } }
+    @media (max-width: 520px) { .ab-logo { height: 32px; } .ab-name { display: none; } }
+    html[data-theme="dark"] { --accent: #04E2A8; --accent-hover: #3DF0C2; --accent-soft: rgba(4,226,168,.14); --accent-soft-text: #7FF3D3; }
+    html[data-theme="dark"] .appbar { background: #0B1033; border-bottom-color: var(--fwai-mint); }
+    html[data-theme="dark"] .btn-primary { background: var(--fwai-mint); border-color: var(--fwai-mint); color: var(--fwai-navy); }
+    html[data-theme="dark"] .nav-item.active .nav-icon { color: var(--fwai-mint); }
   </style>
 </head>
 <body>
@@ -4435,7 +4490,7 @@
       if (typeof window.Chart === "undefined") return;
       const gridColor = getCssVar("--chart-grid");
       const tickColor = getCssVar("--chart-tick");
-      const accentColor = "#2a78d6"; // chart palette: blue = this batch; grey = the comparison
+      const accentColor = "#188BF6"; // chart palette (FWAI blue): blue = this batch; grey = the comparison
       const accentSoft = "rgba(42, 120, 214, 0.10)";
       const prevColor = getCssVar("--chart-prev");
       const labels = Array.from({ length: agg.weeks }, (_, i) => phaseWeekLabel(i + 1, agg.offset2));
@@ -5313,7 +5368,7 @@
               datasets: [{
                 label: "People present",
                 data: curve.map(pt => pt.count),
-                borderColor: "#0F766E",
+                borderColor: "#121B5A",
                 backgroundColor: "rgba(15, 118, 110, 0.16)",
                 fill: true,
                 tension: 0.35,
@@ -7221,10 +7276,10 @@
 
           <form class="auth-card" onsubmit="event.preventDefault(); doLogin();" novalidate aria-labelledby="login-title">
             <div class="auth-logo">
-              <div class="auth-mark" aria-hidden="true">FG</div>
+              <img class="auth-mark-img" src="/brand/fwai-mark-64.png" width="44" height="44" alt="" />
               <div>
                 <div class="auth-brand-name">Freedom with AI</div>
-                <div class="auth-brand-sub">CRM · Hackathon</div>
+                <div class="auth-brand-sub">CRM · Gold Hackathon</div>
               </div>
               <span class="auth-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
             </div>
@@ -7359,8 +7414,8 @@
         <div class="app-shell fg">
           <header class="appbar">
             <a class="ab-brand" href="#/${esc((allowed[0] || "overview"))}" aria-label="Freedom with AI Office home">
-              <svg class="ab-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="none" stroke="#9A6B3F" stroke-width="1.5"/><line x1="8.5" y1="23.5" x2="23.5" y2="8.5" stroke="#B08A55" stroke-width="3.2" stroke-linecap="round"/><circle cx="13" cy="19" r=".9" fill="#5C4433"/><circle cx="15.6" cy="16.4" r=".9" fill="#5C4433"/><circle cx="18.2" cy="13.8" r=".9" fill="#5C4433"/></svg>
-              <span class="ab-name">Freedom with AI</span>
+              <img class="ab-logo" src="/brand/fwai-logo.png" width="130" height="45" alt="Freedom with AI" />
+              <span class="ab-name">CRM</span>
             </a>
             ${isAdmin() ? `
               <div class="ab-search" role="search">
@@ -7505,7 +7560,7 @@
        ========================================================================= */
     const chat = { open: false, busy: false, msgs: [], min: false };
     try { chat.min = localStorage.getItem("fg_chat_min") === "1"; } catch (_) { chat.min = false; }
-    const MASCOT = { s: "/mascot/avatar-56.png", s2: "/mascot/avatar-112.png", idle: "/mascot/idle.jpg", think: "/mascot/thinking.jpg" };
+    const MASCOT = { s: "/brand/fwai-avatar-56.png", s2: "/brand/fwai-avatar-112.png", idle: "/brand/fwai-avatar-240.png", think: "/brand/fwai-avatar-112.png" };
     const avatarImg = (cls = "", size = 28) => `<img class="${cls}" src="${MASCOT.s}" srcset="${MASCOT.s} 1x, ${MASCOT.s2} 2x" width="${size}" height="${size}" alt="" />`;
     try { chat.msgs = JSON.parse(sessionStorage.getItem("fg_chat") || "[]").slice(-30); } catch (_) { chat.msgs = []; }
     const saveChat = () => { try { sessionStorage.setItem("fg_chat", JSON.stringify(chat.msgs.slice(-30))); } catch (_) { /* storage off */ } };
@@ -7542,9 +7597,9 @@
       const firstName = state.user && state.user.name ? " " + esc(String(state.user.name).split(" ")[0]) : "";
       root.innerHTML = `
         ${chat.open ? `
-          <section class="chat-card" role="dialog" aria-label="FG Assistant">
+          <section class="chat-card" role="dialog" aria-label="FWAI Assistant">
             <header class="chat-head">
-              <div class="chat-who"><img src="${MASCOT.s2}" width="40" height="40" alt="" /><div><b>FG Assistant</b><span>Live data · only what your role can see</span></div></div>
+              <div class="chat-who"><img src="${MASCOT.s2}" width="40" height="40" alt="" /><div><b>FWAI Assistant</b><span>Live data · only what your role can see</span></div></div>
               <div class="chat-head-acts">
                 ${chat.msgs.length ? `<button class="icon-btn" onclick="chatClear()" title="Start a new chat" aria-label="Start a new chat">${iconSvg("refresh", 15)}</button>` : ""}
                 <button class="icon-btn" onclick="chatToggle(false)" aria-label="Close chat">${iconSvg("x", 16)}</button>
@@ -7567,9 +7622,9 @@
               <button class="btn btn-primary" type="submit" ${chat.busy ? "disabled" : ""} aria-label="Send">${iconSvg("chevronRight", 16)}</button>
             </form>
           </section>` : chat.min ? `
-        <button class="chat-tab" onclick="chatMinimise(false)" aria-label="Show the FG Assistant">${avatarImg("", 26)}Ask</button>` : `
+        <button class="chat-tab" onclick="chatMinimise(false)" aria-label="Show the FWAI Assistant">${avatarImg("", 26)}Ask</button>` : `
         <div class="chat-fab-wrap">
-          <button class="chat-fab" onclick="chatToggle(true)" aria-label="Open the FG Assistant" aria-expanded="false" title="Ask the FG Assistant">${avatarImg("", 56)}</button>
+          <button class="chat-fab" onclick="chatToggle(true)" aria-label="Open the FWAI Assistant" aria-expanded="false" title="Ask the FWAI Assistant">${avatarImg("", 56)}</button>
           <button class="chat-min" onclick="chatMinimise(true)" aria-label="Fold the assistant to a small tab" title="Fold away">–</button>
         </div>`}`;
       const inp = document.getElementById("chat-input");

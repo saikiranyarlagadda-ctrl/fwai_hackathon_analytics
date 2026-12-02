@@ -119,14 +119,14 @@ async function modelFor(batchId, { shallow = false } = {}) {
     const batch = c.batches.find(b => b.id === Number(batchId));
     if (!batch) return null;
     let nextBatchPhase1People = new Set();
-    let prevBatchPhase1People = null; // shallow models don't check Side Flute (their Straight group doesn't depend on it)
+    let prevBatchPhase1People = null; // shallow models don't check Phase 2 (their Straight group doesn't depend on it)
     if (!shallow) {
       const next = c.batches.find(b => b.startDate > batch.startDate);
       if (next) {
         const nm = await modelFor(next.id, { shallow: true });
         if (nm) nextBatchPhase1People = phase1Attendees(nm);
       }
-      // Side Flute = the previous batch's Straight group continuing. No previous batch in the CRM = nobody can be matched.
+      // Phase 2 = the previous batch's Straight group continuing. No previous batch in the CRM = nobody can be matched.
       prevBatchPhase1People = new Set();
       const prev = [...c.batches].reverse().find(b => b.startDate < batch.startDate);
       if (prev) {
@@ -135,7 +135,7 @@ async function modelFor(batchId, { shallow = false } = {}) {
         if (pm) for (const l of pm.learners) if (l.phase === "Phase 1") prevBatchPhase1People.add(`learner:${l.id}`);
       }
     }
-    // Repeat students: came (20+ min) to the Straight Flute of an earlier batch. Latest earlier batch wins.
+    // Repeat students: came (20+ min) to the Gold Hackathon of an earlier batch. Latest earlier batch wins.
     const earlierStraightCame = new Map();
     if (!shallow) {
       for (const b of c.batches.filter(x => x.startDate < batch.startDate)) {
@@ -197,7 +197,7 @@ export async function overview(batchId) {
   // Journey funnel per group (paid → week 1 → week 4 → week 7 → joined Side (week 8) → finished Side (week 14)).
   // The Straight group of this batch has only its first 7 weeks so far; the Side group's weeks 1–7 are in the previous batch.
   const came = (row, w) => weekCame(row?.weeks?.[w - 1], c.rules);
-  const stageOne = s => ({ paid: s.paid, w1: s.w1AnyAttended, w4: s.weeklyAnyAttended[3], w7: s.weeklyAnyAttended[6] });
+  const stageOne = s => ({ paid: s.paid, w1: s.w1AnyAttended, w4: s.weeklyAnyAttended[3], w7: s.weeklyAnyAttended[WEEKS - 1] }); // w7 = the last week of the stage
   const funnels = {
     straight: { cohort: m.batch.startDate, ...stageOne(m.batch.phaseSummary.All.p1), joinedSide: null, finishedSide: null }
   };
@@ -205,7 +205,7 @@ export async function overview(batchId) {
     const pm = await modelFor(prev.id);
     const sideRow = new Map(m.learners.filter(r => r.phase === "Phase 2" && r.status !== "refunded").map(r => [r.id, r]));
     const prevStraight = pm.learners.filter(r => r.phase === "Phase 1" && r.status !== "refunded");
-    const cameW7 = prevStraight.filter(r => came(r, 7));
+    const cameW7 = prevStraight.filter(r => came(r, WEEKS));
     funnels.side = {
       cohort: prev.startDate, ...stageOne(pm.batch.phaseSummary.All.p1),
       joinedSide: m.batch.phaseSummary.All.p2.w1AnyAttended,
@@ -225,7 +225,7 @@ export async function overview(batchId) {
   const pr = r => ({ phase: r.phase, region: r.region });
   const live = m.learners.filter(r => r.status !== "refunded" && !r.doNotContact);
   const synced = m.sessions.filter(s => s.status === "Synced");
-  const sundays = synced.filter(s => s.type === "Sunday Learning");
+  const sundays = synced.filter(s => s.type === "Sunday Hackathon");
   const sundayDates = [...new Set(sundays.map(s => s.date))].sort();
   const latestSun = sundayDates[sundayDates.length - 1] || null;
   const prevSun = sundayDates[sundayDates.length - 2] || null;
@@ -279,7 +279,7 @@ export async function callStats(batchId) {
   const m = await modelFor(batchId);
   if (!m) return null;
   const c = await loadCommon();
-  const sundays = [...new Set(m.sessions.filter(s => s.status === "Synced" && s.type === "Sunday Learning").map(s => s.date))].sort();
+  const sundays = [...new Set(m.sessions.filter(s => s.status === "Synced" && s.type === "Sunday Hackathon").map(s => s.date))].sort();
   const latest = sundays[sundays.length - 1] || null, before = sundays[sundays.length - 2] || null;
   const istDay = `(called_at AT TIME ZONE 'Asia/Kolkata')::date`;
   let rows = [];
@@ -291,7 +291,7 @@ export async function callStats(batchId) {
     rows = (await q(`SELECT learner_id AS "learnerId", phase, outcome, reason, ${istDay}::text AS day FROM call_logs WHERE batch_id = $1`, [batchId]));
   }
   const cameLatest = new Set();
-  for (const s of m.sessions.filter(x => x.status === "Synced" && x.type === "Sunday Learning" && x.date === latest)) {
+  for (const s of m.sessions.filter(x => x.status === "Synced" && x.type === "Sunday Hackathon" && x.date === latest)) {
     for (const p of m.sessionDetail.get(s.id)?.participants || []) if (p.learnerId != null && p.totalMinutes >= c.rules.attendedMinMinutes) cameLatest.add(p.learnerId);
   }
   const reached = r => r.outcome.startsWith("Reached");
@@ -340,7 +340,7 @@ export async function journey(batchId) {
   return buildJourney(cur, nm, c.rules);
 }
 
-/** Side Flute of a batch: its Phase 2 people, weeks 1–7 from the previous batch, 8–14 from this one. */
+/** Phase 2 of a batch: its Phase 2 people, weeks 1–7 from the previous batch, 8–14 from this one. */
 export async function sideJourney(batchId) {
   const c = await loadCommon();
   const batch = c.batches.find(b => b.id === Number(batchId));
@@ -368,7 +368,7 @@ export async function lists(batchId) {
   const heldWeeks = {};
   for (const s of m.sessions) {
     if (s.status !== "Synced") continue;
-    const k = s.type === "Sunday Learning" ? "sun" : s.type === "Tuesday Practice" ? "tue" : s.type === "Thursday Q&A" ? "thu" : null;
+    const k = s.type === "Sunday Hackathon" ? "sun" : s.type === "Tuesday Practice" ? "tue" : s.type === "Thursday Inner Circle" ? "thu" : null;
     if (!k) continue;
     const ph = (heldWeeks[s.phase] ||= { sun: [], tue: [], thu: [] });
     if (!ph[k].includes(s.week)) ph[k].push(s.week);

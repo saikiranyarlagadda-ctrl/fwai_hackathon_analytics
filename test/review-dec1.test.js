@@ -29,7 +29,7 @@ async function loginAs(email, password) {
 }
 
 // Minutes per Sunday (week 1..n); 0 = missed. Each learner one pattern.
-const STRAIGHT = { // this batch, Straight Flute (Phase 1)
+const STRAIGHT = { // this batch, Gold Hackathon (Phase 1)
   js: [30, 30, 30, 30, 0], // came until last week, missed the latest -> Just slipped
   sl: [30, 30, 30, 0, 0], // 3 weeks then 2 missed -> Slipping
   ed: [30, 0, 0, 0, 0], // 1 week then stopped -> Early drop
@@ -39,7 +39,7 @@ const STRAIGHT = { // this batch, Straight Flute (Phase 1)
   rp: [30, 30, 30, 30, 90], // came to the previous batch's Straight too -> Repeat, no list
   dn: [30, 30, 30, 30, 0] // like Just slipped, but do-not-contact -> never on a list
 };
-const SIDE = { // this batch, Side Flute (Phase 2): weeks 8–12 so far
+const SIDE = { // this batch, Phase 2 (Phase 2): weeks 8–12 so far
   fl: [30, 30, 30, 30, 0], // regular, missed week 12 -> Missed last week
   sx: [30, 0, 0, 0, 0], // came week 8 only -> Early drop
   un: [30, 30, 30, 30, 30] // never in the previous batch's Straight -> not placed, not counted
@@ -111,7 +111,7 @@ test("every learner lands on the one call list their pattern says, or none", asy
   assert.match(flRow.callWhy, /week 1[2-4]/, "Side weeks are numbered 8–14");
 });
 
-test("repeat students: came to an earlier batch's Straight Flute", async () => {
+test("repeat students: came to an earlier batch's Gold Hackathon", async () => {
   const rows = (await call("GET", `/api/batches/${ids.batchB}/learners`)).json.learners;
   const by = w => rows.find(r => r.id === ids[w]);
   assert.equal(by("rp").type, "Repeat");
@@ -121,7 +121,7 @@ test("repeat students: came to an earlier batch's Straight Flute", async () => {
   assert.equal(by("js").paidAfterStart, false);
 });
 
-test("one retention rule: Overview card = Retention page, for both flutes", async () => {
+test("one retention rule: Overview card = Retention page, for both phases", async () => {
   const ov = (await call("GET", `/api/batches/${ids.batchB}/overview`)).json;
   const p1 = ov.batch.phaseSummary.All.p1, p2 = ov.batch.phaseSummary.All.p2;
   // Straight week 1: js sl ed st ok rp dn = 7; week 5: st ok rp pa = 4, of whom week-1 starters st ok rp = 3
@@ -233,7 +233,7 @@ test("alerts say which flute they are about; bootstrap carries the server's rule
   const dip = ov.alerts.find(a => a.id === "dip-p1");
   assert.ok(dip, "Straight week 4 → 5 dropped from 6 to 4 Sundays");
   assert.deepEqual(dip.phases, ["Phase 1"]);
-  assert.match(dip.title, /^Straight Flute Sunday attendance down/);
+  assert.match(dip.title, /^Gold Hackathon Sunday attendance down/);
   const boot = (await call("GET", "/api/bootstrap")).json;
   assert.deepEqual(boot.defaultRules, DEFAULT_RULES);
   assert.equal(boot.callLists.length, 7);

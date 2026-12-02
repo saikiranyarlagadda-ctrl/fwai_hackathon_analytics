@@ -1,4 +1,4 @@
-# Freedom with AI CRM — Module 1: Hackathon Attendance & Retention
+# Freedom with AI CRM — Module 1: Gold Hackathon Attendance & Retention
 
 Pulls every Sunday / Tuesday / Thursday hackathon session from **both Zoom accounts**, matches each attendee to a
 **paid learner from TagMango**, and shows retention week by week, late joiners, regular learners and export-only

@@ -320,7 +320,7 @@ test("rules start at the defaults and are the same in bootstrap and settings", a
   const b = (await call("GET", "/api/bootstrap")).json.rules;
   assert.deepEqual(s, b);
   assert.equal(s.attendedMinMinutes, 20);
-  assert.deepEqual(s.regularSessionTypes, ["Sunday Learning"]);
+  assert.deepEqual(s.regularSessionTypes, ["Sunday Hackathon"]);
 });
 
 test("rules reject negative, over-600, non-numeric and null numbers and save nothing", async () => {
@@ -334,13 +334,13 @@ test("rules reject negative, over-600, non-numeric and null numbers and save not
 });
 
 test("rules round numbers, accept numeric strings, ignore unknown keys and keep other rules", async () => {
-  const r = await setRules({ lateThresholdMinutes: "12.6", madeUpRule: 5, regularSessionTypes: ["Sunday Learning", 7] });
+  const r = await setRules({ lateThresholdMinutes: "12.6", madeUpRule: 5, regularSessionTypes: ["Sunday Hackathon", 7] });
   assert.equal(r.status, 200);
   assert.equal(r.json.rules.lateThresholdMinutes, 13);
   assert.equal(r.json.rules.madeUpRule, undefined);
-  assert.deepEqual(r.json.rules.regularSessionTypes, ["Sunday Learning", "7"]);
+  assert.deepEqual(r.json.rules.regularSessionTypes, ["Sunday Hackathon", "7"]);
   assert.equal(r.json.rules.attendedMinMinutes, 20, "untouched rule kept");
-  await setRules({ lateThresholdMinutes: 10, regularSessionTypes: ["Sunday Learning"] });
+  await setRules({ lateThresholdMinutes: 10, regularSessionTypes: ["Sunday Hackathon"] });
 });
 
 test("raising attendedMinMinutes drops a 30-minute attendee from week-1 attendance and the journey", async () => {
@@ -808,7 +808,7 @@ test("session detail has participants with minutes and the Zoom label; an unknow
 
 test("batch sessions list includes the synced week-1 Sunday", async () => {
   const s = (await call("GET", `/api/batches/${ids.batch}/sessions`)).json.sessions.find(x => x.id === ids.session);
-  assert.deepEqual([s.status, s.week, s.type], ["Synced", 1, "Sunday Learning"]);
+  assert.deepEqual([s.status, s.week, s.type], ["Synced", 1, "Sunday Hackathon"]);
 });
 
 test("batch journey (14 weeks) is the same for Admin and Viewer", async () => {
@@ -825,7 +825,7 @@ test("overview 'simple' block: lists, latest Sunday and session cards", async ()
   assert.equal(typeof s.unmatchedCount, "number");
   assert.equal(s.latestSunday, START);
   const card = s.lastSessions.find(c => c.id === ids.session);
-  assert.deepEqual([card.date, card.type, card.week], [START, "Sunday Learning", 1]);
+  assert.deepEqual([card.date, card.type, card.week], [START, "Sunday Hackathon", 1]);
   for (const x of [...s.callList, ...s.neverCame]) assert.deepEqual(Object.keys(x).sort(), ["phase", "region"], "no names leak to the viewer's overview");
 });
 

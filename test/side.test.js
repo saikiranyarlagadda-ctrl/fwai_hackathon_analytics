@@ -1,5 +1,5 @@
-// Side Flute view (buildSideJourney): this batch's Phase 2 people with all 14 weeks —
-// weeks 1–7 from their Straight Flute in the previous batch, weeks 8–14 from this batch.
+// Phase 2 view (buildSideJourney): this batch's Phase 2 people with all 14 weeks —
+// weeks 1–7 from their Gold Hackathon in the previous batch, weeks 8–14 from this batch.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSideJourney } from "../server/model.js";
@@ -51,8 +51,8 @@ test("side: someone who wasn't in the previous batch has weeks 1–7 as 'none' (
 test("side: stage says whether they did the Straight weeks first", () => {
   assert.equal(byId(10).stage, "Came to Straight weeks");
   assert.equal(byId(11).stage, "Missed Straight weeks"); // in the group, but never 20+ min
-  assert.equal(byId(13).stage, "New at Side Flute");
-  assert.deepEqual(j.stages, { "Came to Straight weeks": 1, "Missed Straight weeks": 1, "New at Side Flute": 1 });
+  assert.equal(byId(13).stage, "New at Phase 2");
+  assert.deepEqual(j.stages, { "Came to Straight weeks": 1, "Missed Straight weeks": 1, "New at Phase 2": 1 });
   assert.equal(j.funnel.cameToStraight, 1);
 });
 
@@ -81,13 +81,13 @@ test("side: with no previous batch, weeks 1–7 are 'none' for everyone and date
   const solo = buildSideJourney(null, cur);
   assert.equal(solo.learners.length, 3);
   assert.ok(solo.learners.every(l => l.weeks.slice(0, 7).every(w => w.status === "none")));
-  assert.ok(solo.learners.every(l => l.stage === "New at Side Flute"));
+  assert.ok(solo.learners.every(l => l.stage === "New at Phase 2"));
   assert.deepEqual(solo.weeklyAttended.slice(0, 7), Array(7).fill(null));
   assert.equal(solo.weekDates[0], null);
 });
 
 test("side: custom rules (only Sunday counts, 45-minute minimum) change who attended", () => {
-  const strict = buildSideJourney(prev, cur, { attendedMinMinutes: 45, attendedSessionTypes: ["Sunday Learning"] });
+  const strict = buildSideJourney(prev, cur, { attendedMinMinutes: 45, attendedSessionTypes: ["Sunday Hackathon"] });
   const s13 = strict.learners.find(l => l.id === 13);
   assert.equal(s13.weeks[7].status, "partial"); // 30 min < 45
   assert.equal(strict.learners.find(l => l.id === 11).weeks[7].status, "attended"); // 45 min

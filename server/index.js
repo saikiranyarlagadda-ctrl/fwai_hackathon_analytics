@@ -256,7 +256,7 @@ export function createApp() {
     // column uses it only if it's ready, so the list itself never waits for the heavy batch model.
     const bid = idOf(qs.batchId);
     const inBatch = ["yes", "no", "Phase 1", "Phase 2"].includes(qs.inBatch) ? qs.inBatch : "any";
-    // New or repeat (in the chosen batch's Straight Flute): Repeat = came to an earlier batch's Straight before
+    // New or repeat (in the chosen batch's Gold Hackathon): Repeat = came to an earlier batch's Straight before
     const type = ["New", "Repeat"].includes(qs.type) ? qs.type : "all";
     const model = !bid ? null : inBatch !== "any" || type !== "all" ? await store.getBatchModel(bid) : store.readyBatchModel(bid);
     const phaseOf = new Map((model ? model.learners : []).map(l => [l.id, l.phase]));
@@ -282,7 +282,7 @@ export function createApp() {
     res.json(p);
   }));
   app.get("/api/batches/:id/journey", requireRole("Admin", "Viewer"), h(async (req, res) => {
-    // ?flute=side: this batch's Side Flute people with all 14 weeks; default: the group that started here
+    // ?flute=side: this batch's Phase 2 people with all 14 weeks; default: the group that started here
     const out = req.query.flute === "side" ? await store.sideJourney(Number(req.params.id)) : await store.journey(Number(req.params.id));
     if (!out) return res.status(404).json({ error: "Batch not found" });
     res.json(out);

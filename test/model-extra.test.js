@@ -126,17 +126,17 @@ test("two Zoom instances on one day merge into one session spanning both", () =>
 test("a session's date is the IST calendar day (00:30 IST Sunday is Sunday, though it is Saturday in UTC)", () => {
   const inst = { uuid: "late", batchMeetingId: 10, startTime: "2026-12-05T19:00:00Z", endTime: "2026-12-05T20:30:00Z" };
   const s = sessionOn(model({ instances: [inst], rows: [row("late", 1, "2026-12-05T19:00:00Z", "2026-12-05T20:00:00Z")] }), "2026-12-06");
-  assert.equal(s.type, "Sunday Learning");
+  assert.equal(s.type, "Sunday Hackathon");
   assert.equal(s.week, 1);
   assert.equal(s.startTime, "00:30");
 });
 
 // ---------- shared links ----------
-test("Phase 1 and Phase 2 Sundays on one Zoom link are flagged as shared, listing only 'Sunday Learning'", () => {
+test("Phase 1 and Phase 2 Sundays on one Zoom link are flagged as shared, listing only 'Sunday Hackathon'", () => {
   const lp2 = { ...M.lp2, meetingId: "111" };
   const m = model({ meetings: [M.lp1, M.pp1, lp2], instances: [sunInst(1), p2Inst(1)], rows: [onSun(1, 1, 0, 90), onP2(1, 6, 0, 90)] });
-  assert.deepEqual(sessionOn(m, sunDate(1)).sharedLinkTypes, ["Sunday Learning"]);
-  assert.deepEqual(sessionOn(m, sunDate(1), "learning_p2").sharedLinkTypes, ["Sunday Learning"]);
+  assert.deepEqual(sessionOn(m, sunDate(1)).sharedLinkTypes, ["Sunday Hackathon"]);
+  assert.deepEqual(sessionOn(m, sunDate(1), "learning_p2").sharedLinkTypes, ["Sunday Hackathon"]);
 });
 
 test("a link shared with a slot that never synced is not flagged as shared", () => {
@@ -449,7 +449,7 @@ test("custom rule: counting only Sundays drops a practice-only week from weeks a
   const r = [onSun(1, 1, 0, 90), onTue(2, 1, 0, 60)];
   const inst = [sunInst(1), sunInst(2), tueInst(2)];
   assert.equal(rowOf(model({ instances: inst, rows: r }), 1).weeksAttended, 2);
-  assert.equal(rowOf(model({ instances: inst, rows: r, rules: { attendedSessionTypes: ["Sunday Learning"] } }), 1).weeksAttended, 1);
+  assert.equal(rowOf(model({ instances: inst, rows: r, rules: { attendedSessionTypes: ["Sunday Hackathon"] } }), 1).weeksAttended, 1);
 });
 
 test("custom rule: missedTwiceCount 1 puts someone on the call list after a single missed Sunday", () => {
@@ -507,9 +507,9 @@ test("activeLearners lists a learner once across batches", () => {
 
 test("sessionType: learning off-Sunday is 'Extra Learning'; practice off Tue/Thu is 'Extra Practice'", () => {
   assert.equal(sessionType("learning_p2", "2026-12-08"), "Extra Learning");
-  assert.equal(sessionType("learning_p2", "2026-12-06"), "Sunday Learning");
+  assert.equal(sessionType("learning_p2", "2026-12-06"), "Sunday Hackathon");
   assert.equal(sessionType("practice_p1", "2026-12-06"), "Extra Practice");
-  assert.equal(sessionType("practice_p1", "2026-12-10"), "Thursday Q&A");
+  assert.equal(sessionType("practice_p1", "2026-12-10"), "Thursday Inner Circle");
 });
 
 // ---------- calendar boundaries ----------
@@ -578,7 +578,7 @@ test("journey: a practice-only week 1 starts the any-session funnel but not the 
 
 test("journey: with Sunday-only rules a practice-only week 1 is 'partial' and the learner becomes a late starter", () => {
   const cur = jModel(1, START, "Completed", [jRow(4, "Phase 1", [[0, 60], 90, 90, 90, 90, 90, 90])]);
-  const j = buildJourney(cur, null, { attendedSessionTypes: ["Sunday Learning"] });
+  const j = buildJourney(cur, null, { attendedSessionTypes: ["Sunday Hackathon"] });
   assert.equal(j.learners[0].startedW1, false);
   assert.equal(j.learners[0].lateStart, true);
   assert.equal(j.learners[0].weeks[0].status, "partial");
@@ -611,11 +611,11 @@ test("journey: refunded and Phase 2 learners of the current batch are not in the
   assert.deepEqual(buildJourney(cur, null).learners.map(l => l.id), [1]);
 });
 
-test("journey: Phase 1 finished with no next batch (or one not yet started) is 'Finished Straight Flute'", () => {
+test("journey: Phase 1 finished with no next batch (or one not yet started) is 'Finished Gold Hackathon'", () => {
   const cur = jModel(1, START, "Completed", [jRow(1, "Phase 1", FULL)]);
-  assert.equal(buildJourney(cur, null).learners[0].stage, "Finished Straight Flute");
+  assert.equal(buildJourney(cur, null).learners[0].stage, "Finished Gold Hackathon");
   const next = jModel(2, "2027-01-24", "Upcoming", []);
-  assert.equal(buildJourney(cur, next).learners[0].stage, "Finished Straight Flute");
+  assert.equal(buildJourney(cur, next).learners[0].stage, "Finished Gold Hackathon");
   const started = jModel(2, "2027-01-24", "Active", []);
   assert.equal(buildJourney(cur, started).learners[0].stage, "Did not continue");
 });
@@ -627,7 +627,7 @@ test("journey: stage counts always add up to the number of learners", () => {
   const next = jModel(2, "2027-01-24", "Completed", [jRow(1, "Phase 2", FULL), jRow(3, "Phase 2", [90, 90, 0, 0, 0, 0, 0]), jRow(2, "Phase 1", FULL)]);
   const j = buildJourney(cur, next);
   assert.equal(Object.values(j.stages).reduce((t, n) => t + n, 0), j.learners.length);
-  assert.deepEqual(j.stages, { Completed: 1, "Restarted next batch": 1, "Stopped in Side Flute": 1, "Did not continue": 1 });
+  assert.deepEqual(j.stages, { Completed: 1, "Restarted next batch": 1, "Stopped in Phase 2": 1, "Did not continue": 1 });
 });
 
 test("journey: learners are sorted by weeks attended, then by name", () => {

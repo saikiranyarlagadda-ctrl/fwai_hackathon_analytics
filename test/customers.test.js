@@ -56,7 +56,7 @@ before(async () => {
   assert.equal((await call("POST", "/api/learners/import", { csv: rows.join("\n") })).status, 200);
   for (const l of await q(`SELECT id, email FROM learners`)) ids[l.email.split("@")[0]] = l.id;
 
-  // A batch where Asha (l7) attends week 1, so she is in Straight Flute (Phase 1) for this batch
+  // A batch where Asha (l7) attends week 1, so she is in Gold Hackathon (Phase 1) for this batch
   const b = await call("POST", "/api/batches", { startDate: START, name: "Test batch" });
   ids.batch = b.json.id;
   const m = await call("POST", `/api/batches/${ids.batch}/meetings`, { slot: "learning_p1", zoomAccount: "zoom1", ref: "842 9104 3312", startTime: "19:00", durationMin: 90 });
@@ -150,9 +150,9 @@ test("customers: Admin only (Viewer and Team member 403, signed out 401)", async
 
 test("chat prompt: says which batch, flute and page the user is looking at", async () => {
   const p = await systemPrompt({ role: "Admin", name: "A" }, { batchId: ids.batch, flute: "Phase 2", page: "journey" });
-  assert.match(p, new RegExp(`batch id ${ids.batch}, Side Flute, page "journey"`));
+  assert.match(p, new RegExp(`batch id ${ids.batch}, Phase 2, page "journey"`));
   const p1 = await systemPrompt({ role: "Admin", name: "A" }, { flute: "Phase 1" });
-  assert.match(p1, /Straight Flute/);
+  assert.match(p1, /Gold Hackathon/);
 });
 
 test("chat prompt: junk context is ignored, never copied into the prompt", async () => {

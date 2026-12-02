@@ -1,51 +1,27 @@
 # Zoom scopes for the Freedom with AI CRM
 
-Add these to the **Server-to-Server OAuth app** in the Zoom Marketplace
-(App → Scopes → Add scopes), on the FWAI Zoom account the CRM syncs from.
+Server-to-Server OAuth app on the FWAI Zoom account (account ID `kzb534ePRMWikWCu72h9jQ`).
+Zoom Marketplace → the app → Scopes → Add scopes. Read-only scopes only.
 
-## Classic scopes
+## Already granted (checked 2 Dec 2026)
 
-1. `user:read:admin`
-2. `meeting:read:admin`
-3. `report:read:admin`
-4. `webinar:read:admin` ← new (webinar registrants are skipped today without it)
+- `user:read:list_users:admin`, `user:read:user:admin`
+- `meeting:read:list_meetings:admin`, `meeting:read:meeting:admin`, `meeting:read:past_meeting:admin`
+- `meeting:read:list_past_instances:admin`, `meeting:read:list_past_participants:admin`, `meeting:read:list_registrants:admin`
+- `report:read:meeting:admin`, `report:read:user:admin`
+- `report:read:list_meeting_participants:admin`, `report:read:list_webinar_participants:admin`
+- `webinar:read:webinar:admin`, `webinar:read:list_registrants:admin`
 
-## Granular scopes (if the app uses those instead)
+## Still to add
 
-Check each spelling in the Marketplace's scope search before saving.
-
-1. `user:read:list_users:admin`
-2. `meeting:read:list_meetings:admin`
-3. `meeting:read:meeting:admin`
-4. `meeting:read:list_past_instances:admin`
-5. `meeting:read:list_registrants:admin`
-6. `report:read:meeting:admin`
-7. `report:read:list_meeting_participants:admin`
-8. `report:read:list_webinar_participants:admin`
-9. `report:read:list_meetings:admin`
-10. `webinar:read:list_registrants:admin` ← new
-
-## What each one is for
-
-| Zoom API the CRM calls | Classic scope |
+| Scope | Why |
 |---|---|
-| `GET /users` (the account's hosts) | `user:read:admin` |
-| `GET /users/{id}/meetings`, `GET /meetings/{id}` | `meeting:read:admin` |
-| `GET /past_meetings/{id}/instances` (every past class) | `meeting:read:admin` |
-| `GET /meetings/{id}/registrants` | `meeting:read:admin` |
-| `GET /report/meetings/{uuid}` and `/participants` (who joined and left) | `report:read:admin` |
-| `GET /report/users/{id}/meetings` | `report:read:admin` |
-| `GET /report/webinars/{uuid}/participants` | `report:read:admin` |
-| `GET /webinars/{id}/registrants` (new) | `webinar:read:admin` |
+| `webinar:read:list_webinars:admin` | **Needed now.** Lists the account's webinars. The Gold Hackathon (Sunday) and Inner Circle (Thursday) sessions are not regular meetings on this account, so they are most likely webinars; without this scope the CRM can't find them. |
+| `webinar:read:list_past_instances:admin` | Every past session of a recurring webinar (one link used every Sunday / Thursday). |
+| `report:read:webinar:admin` | Webinar summary report (start/end time of each session). Without it the end time is guessed from the last person to leave. |
 
 ## Not a scope: ask for the phone number at registration
 
-None of the 2,658 registrations in the CRM has a phone number, because the
-registration form doesn't ask for one. For each class meeting in Zoom:
-
-1. Registration → Edit → Questions
-2. Tick **Phone** and make it **Required**
-3. Save
-
-From the next sync the CRM matches people by phone automatically, which should
-clear most of the people still in Setup › Check names.
+Zoom gives no phone number unless the registration form asks for one. For the hackathon and
+Inner Circle links: Registration → Edit → Questions → tick **Phone**, make it **Required**, Save.
+The CRM then matches people to TagMango by phone too, not only by email.

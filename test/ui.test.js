@@ -37,8 +37,10 @@ test("ui: the header says Freedom with AI without 'Office'", () => {
   assert.match(script, /<span class="ab-name">Freedom with AI<\/span>/);
 });
 
-test("ui: Hackathon menu has Both flutes, Straight Flute and Side Flute, then Customers", () => {
-  for (const label of ["Both flutes", "Straight Flute", "Side Flute"]) assert.match(script, new RegExp(`label: "${label}"`));
+test("ui: Hackathon menu has the one Gold Hackathon track (no Both / Phase 2), then Customers", () => {
+  const flutes = script.slice(script.indexOf("const FLUTES = ["), script.indexOf("];", script.indexOf("const FLUTES = [")));
+  assert.match(flutes, /label: "Gold Hackathon"/);
+  assert.doesNotMatch(flutes, /label: "Both phases"|label: "Phase 2"/);
   assert.match(script, /<span class="nav-label">Customers<\/span>/);
   // Learners is no longer a Hackathon tab
   assert.doesNotMatch(script, /\{ id: "learners", label: "Learners", go:/);
@@ -114,10 +116,11 @@ test("ui: lead journey and batch journey never share a cache key (learner 1 is n
   assert.match(script, /const k = side \? `journey:\$\{id\}:side` : "journey:" \+ id;/);
 });
 
-test("ui: Retention shows Straight weeks 1–7 and Side weeks 1–14, with week detail on hover", () => {
-  assert.match(script, /const n = side \? 14 : 7;/);
+test("ui: Retention shows the 6 Gold Hackathon weeks, with week detail on hover", () => {
+  assert.match(script, /const PROGRAM_WEEKS = 6;/);
+  assert.match(script, /const n = side \? 2 \* PROGRAM_WEEKS : PROGRAM_WEEKS;/);
   assert.match(script, /retention-detail\?flute=\$\{fl\}/);
-  assert.match(script, /journey\$\{side \? "\?flute=side" : ""\}/); // Side Flute = this batch's Phase 2 people
+  assert.match(script, /journey\$\{side \? "\?flute=side" : ""\}/); // Phase 2 = this batch's Phase 2 people
   for (const row of ["Came", "New this week", "Came back", "Unique so far", "Came every week so far"]) assert.match(script, new RegExp(`row\\("${row}"`));
   assert.match(script, /Came to all of/);
 });
@@ -228,7 +231,8 @@ test("ui (review 2 Dec): Retention bars are % of paid, numbers are clickable, we
   assert.match(script, /\+\$\{fmtNum\(w\.newThisWeek\)\} new/);
   assert.match(script, /\$\{retCombineHtml\(fl, weeks, n\)\}/);
   assert.match(script, /Came this week and the week before/);
-  for (const r of ['row("· on Sunday", "sun"', 'row("· on Tuesday", "tue"', 'row("· on Thursday", "thu"']) assert.ok(script.includes(r), r);
+  for (const r of ['row("· on Sunday", "sun"', 'row("· on Thursday", "thu"']) assert.ok(script.includes(r), r);
+  assert.ok(!script.includes('row("· on Tuesday", "tue"'), "FWAI has no Tuesday session");
 });
 
 test("ui (2 Dec): a Retention number opens its people on their own page, and Back returns", () => {
@@ -256,7 +260,7 @@ test("ui (2 Dec): the week box on the Retention graph waits 1 second before clos
 
 test("ui (review 2 Dec): Overview graph is % of paid; call lists start with Priority calls", () => {
   assert.match(script, /Who came each week \(% of paid learners\)/);
-  assert.match(script, /line\("Straight Flute \(% of paid, any session\)", agg\.p1, "weeklyAnyAttended"/);
+  assert.match(script, /line\("Gold Hackathon \(% of paid, any session\)", agg\.p1, "weeklyAnyAttended"/);
   assert.match(script, /const PRIORITY_CALL_KEYS = \["just_slipped", "slipping", "dropped_class"\];/);
   assert.match(script, /\{ label: "Priority calls: call first", ids: PRIORITY_CALL_KEYS \}/);
 });
@@ -285,7 +289,7 @@ test("ui: the first screen doesn't wait for the heavy numbers (alerts and unmatc
   assert.match(script, /need\("bootextra", \(\) => getJSON\("\/api\/bootstrap\/extra"\)\)/);
 });
 
-test("ui: Side Flute lists people it couldn't match, says they aren't counted, and hides the list until asked", () => {
+test("ui: Phase 2 lists people it couldn't match, says they aren't counted, and hides the list until asked", () => {
   const sideUnmatchedHtml = lift("sideUnmatchedHtml");
   Object.assign(globalThis, {
     state: { sideUnmatchedOpen: false }, isAdmin: () => true,
@@ -297,8 +301,8 @@ test("ui: Side Flute lists people it couldn't match, says they aren't counted, a
     { id: 9, name: "Reg Ravi", paymentDate: "2026-05-01", sideMinutes: 0, straightMinutes: 0 }] };
   const closed = sideUnmatchedHtml(j);
   assert.match(closed, /Not matched to a batch · 2/);
-  assert.match(closed, /1 came to Side Flute sessions and 1 only registered/);
-  assert.match(closed, /the 23 Aug 2026 batch Straight Flute group/);
+  assert.match(closed, /1 came to Phase 2 sessions and 1 only registered/);
+  assert.match(closed, /the 23 Aug 2026 batch Gold Hackathon group/);
   assert.match(closed, /not counted/);
   assert.doesNotMatch(closed, /New Neha/);
   globalThis.state.sideUnmatchedOpen = true;

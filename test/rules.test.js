@@ -54,6 +54,8 @@ test("staff: Freedom with AI team logins are never attendees", () => {
   assert.equal(isStaffEmail("connect@freedomwithai.com"), true);
   assert.equal(isStaffEmail("Team@FreedomWithAI.com "), true);
   assert.equal(isStaffEmail("harsh@gmail.com"), false);
+  assert.equal(isStaffEmail("AAvinash97@gmail.com"), true); // the Zoom host's own login
+  assert.equal(isStaffEmail("avi@igaccelerators.com"), true);
 });
 
 // ---------- call list ----------

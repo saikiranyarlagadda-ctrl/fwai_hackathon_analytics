@@ -38,7 +38,7 @@ test("plainSummary: top-level numbers and short words of each look-up, max 8 lin
 });
 
 test("stepDetail and tidyReply", () => {
-  assert.equal(stepDetail({ batchId: 3, flute: "side", weeks: [8, 9], mode: "new" }), "batch 3 · Side Flute · weeks 8, 9 · first-timers");
+  assert.equal(stepDetail({ batchId: 3, flute: "side", weeks: [8, 9], mode: "new" }), "batch 3 · Phase 2 · weeks 8, 9 · first-timers");
   assert.equal(stepDetail({ query: "asha@example.com" }), ""); // search text is never repeated
   assert.equal(tidyReply("A \u2014 B"), "A, B");
 });

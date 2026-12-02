@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Freedom with AI CRM · Hackathon Attendance &amp; Retention</title>
-  <meta name="description" content="Hackathon Attendance &amp; Retention CRM module for Freedom with AI: tracking 14-week live Zoom cohorts, TagMango learner matching, retention cohorts, and actionable lists." />
+  <title>Freedom with AI CRM · Gold Hackathon Attendance &amp; Retention</title>
+  <meta name="description" content="Gold Hackathon Attendance &amp; Retention CRM module for Freedom with AI: tracking 14-week live Zoom cohorts, TagMango learner matching, retention cohorts, and actionable lists." />
   <meta property="og:title" content="Freedom with AI CRM" />
-  <meta property="og:description" content="Hackathon Attendance &amp; Retention CRM module for Freedom with AI." />
+  <meta property="og:description" content="Gold Hackathon Attendance &amp; Retention CRM module for Freedom with AI." />
   <meta property="og:type" content="website" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2885,15 +2885,16 @@
     // Rule defaults live only on the server (/api/bootstrap → defaultRules), so "Reset defaults" can never
     // use an old copy. Until the bootstrap arrives, the saved rules are used as they are.
     const serverDefaultRules = () => (store.data.get("bootstrap") || {}).defaultRules || null;
-    const SESSION_TYPES = ["Sunday Learning", "Tuesday Practice", "Thursday Q&A"];
+    const SESSION_TYPES = ["Sunday Hackathon", "Thursday Inner Circle"];
     const SLOT_DEFS = [
-      { key: "learning_p1", label: "Learning · Straight Flute", hint: "Sunday learning, weeks 1–7" },
-      { key: "learning_p2", label: "Learning · Side Flute", hint: "Sunday learning, weeks 8–14" },
-      { key: "practice_p1", label: "Practice & Q&A · Straight Flute", hint: "Shared Tue + Thu meeting" },
-      { key: "practice_p2", label: "Practice & Q&A · Side Flute", hint: "Shared Tue + Thu meeting" }
+      { key: "learning_p1", label: "Hackathon · Gold Hackathon", hint: "Sunday hackathon, weeks 1–6" },
+      { key: "learning_p2", label: "Hackathon · Phase 2", hint: "Not used at FWAI" },
+      { key: "practice_p1", label: "Inner Circle · Gold Hackathon", hint: "Thursday Inner Circle call" },
+      { key: "practice_p2", label: "Inner Circle · Phase 2", hint: "Not used at FWAI" }
     ];
-    // Phase 2 runs weeks 8–14. The overview payload sends weekOffset; this is only a fallback.
-    const P2_WEEK_OFFSET_FALLBACK = 7;
+    // FWAI Gold Hackathon: 6 weeks, one group per batch (Phase 2 is not used). The server sends totalWeeks / weekOffset.
+    const PROGRAM_WEEKS = 6;
+    const P2_WEEK_OFFSET_FALLBACK = PROGRAM_WEEKS;
     const LEARNER_PAGE = 50;
     const LIST_PAGE = 50;
     const REVIEW_PAGE = 10;
@@ -2931,7 +2932,7 @@
     const NAV_ITEMS = [
       { id: "overview", label: "Overview", hash: "#/overview", icon: "grid" },
       { id: "sessions", label: "Sessions", hash: "#/sessions", icon: "calendar" },
-      { id: "journey", label: "14-week journey", hash: "#/journey", icon: "list" },
+      { id: "journey", label: "6-week journey", hash: "#/journey", icon: "list" },
       { id: "learners", label: "Learners", hash: "#/learners", icon: "users" },
       { id: "lists", label: "Lists", hash: "#/lists", icon: "list" },
       { id: "review", label: "Review Queue", hash: "#/review", icon: "inbox", badgeKey: "unmatched" },
@@ -2941,25 +2942,16 @@
     // Detail pages highlight their parent menu item
     const NAV_HOME = { session: "sessions", learner: "learners" };
 
-    // The whole Office (FG design pack): only Hackathon is open; every other module shows a "Coming soon" page
+    // The whole Office: only Hackathon is open; every other module shows a "Coming soon" page
     const OFFICE_GROUPS = [
       { id: "learning", label: "Learning", icon: "grid", mods: [
-        ["memberships", "Memberships", "Every member and their plan, and who is due to renew.", ["Silver, Diamond and Foundation members", "Renewals due this month", "Who lapsed, and when"]],
-        ["diamond-mentoring", "Diamond mentoring", "One-to-one sessions for the Diamond programme, in one place.", ["Book and track the 20 hours a year", "Ratings from both sides", "Mentor claims to approve"]],
-        ["onboarding", "Onboarding", "The Sunday onboarding, with nothing missed.", ["Who joined this week", "Zoom sound and GoSurila set-up done", "Flute address given"]],
-        ["gosurila", "GoSurila app", "How learners move through the GoSurila app.", ["Sign-up to first video to first module", "Where people get stuck", "First evaluation done"]]] },
+        ["memberships", "Memberships", "Every member and their plan, and who is due to renew.", ["Bronze, Silver, Gold and Diamond members", "Renewals due this month", "Who lapsed, and when"]],
+        ["diamond-batches", "Diamond batches", "The Diamond Certification Program, batch by batch.", ["Who is in each batch", "Attendance and progress", "Certificates done"]],
+        ["inner-circle", "Inner Circle", "The Thursday Inner Circle calls in one place.", ["Who came each Thursday", "Questions asked", "Follow-ups due"]]] },
       { id: "customers", label: "Customers", icon: "users", mods: [
         ["people", "People", "One record for every lead, buyer and member.", ["Everything about a person on one page", "Lists you can reuse", "Data kept centrally, not in sheets"]],
-        ["webinars", "Webinars", "The Sunday webinar, step by step, with alerts.", ["Registered, joined WhatsApp, came, stayed, paid", "Compare weeks", "An alert when a step fails"]],
-        ["affiliates", "Affiliates", "Referrals and what each affiliate is owed.", ["Who referred whom", "₹1,000 or ₹700 per referral", "Payouts due"]]] },
-      { id: "shop", label: "Shop", icon: "credit", mods: [
-        ["orders", "Orders", "Every flute order from payment to the learner's door.", ["One row per order: learner, flute, amount in ₹", "Which flute maker has it, and when it is due", "Courier and tracking, without another site"]],
-        ["flute-catalogue", "Flute catalogue", "Every flute you sell, with its maker and price.", ["Straight and side flutes, by key and size", "Photos and prices", "Which maker builds it"]],
-        ["stock", "Stock", "What is in hand, what is with makers, what to reorder.", ["Count by flute", "Every movement", "A reorder list"]],
-        ["flute-makers", "Flute makers", "The makers who build your flutes, and how they are doing.", ["Orders given to each maker", "Verified and on time", "Contact and payment details"]],
-        ["purchases", "Purchases", "Orders to makers and what arrived.", ["Purchase orders", "Receive flutes in", "What is still due"]],
-        ["shipping", "Shipping", "Every flute on the road, and every problem.", ["Tracking across couriers", "Address checks", "\"Where is my flute\" answers"]],
-        ["returns", "Returns", "Returns and refunds, clearly recorded.", ["Who asked and why", "Flute back or not", "Refund done"]]] },
+        ["webinars", "Masterclasses", "The daily masterclass, step by step, with alerts.", ["Registered, came, stayed, paid", "Compare days", "An alert when a step fails"]],
+        ["affiliates", "Affiliates", "Referrals and what each affiliate is owed.", ["Who referred whom", "Sales per affiliate", "Payouts due"]]] },
       { id: "money", label: "Money", icon: "credit", mods: [
         ["payments", "Payments", "Money in, matched to people and plans.", ["Razorpay and TagMango in one list", "Payments not matched yet", "Invoices and refunds"]]] },
       { id: "marketing", label: "Marketing", icon: "megaphone", mods: [
@@ -2982,7 +2974,7 @@
       { id: "calls", label: "Call list", go: "openListTab('just_slipped')", screens: ["lists"], need: "lists", when: () => state.listsTab !== "diamond",
         desc: "Who to call, follow up or move to the next batch. Pick a list on the left. A person calls them; nothing is sent automatically." },
       { id: "sessions", label: "Sessions", go: "openSessionsType('All')", screens: ["sessions", "session"], need: "sessions",
-        desc: "Every Sunday learning, Tuesday practice and Thursday Q&A session, with who came and how long they stayed." },
+        desc: "Every Sunday hackathon and Thursday Inner Circle session, with who came and how long they stayed." },
       { id: "retention", label: "Retention", go: "navigate('#/journey')", screens: ["journey"], need: "journey",
         desc: "How many keep coming each week: who came, who is new, who came back, and how many different people so far." },
       { id: "showcase", label: "Showcase invites", go: "openListTab('diamond')", screens: ["lists"], need: "lists", when: () => state.listsTab === "diamond",
@@ -2998,9 +2990,7 @@
     const activeHackTab = screen => HACK_TABS.find(t => t.screens.includes(screen) && (!t.when || t.when()));
     // Hackathon has two groups running side by side; the menu picks one (or both)
     const FLUTES = [
-      { phase: "All", label: "Both flutes", hint: "Straight and Side Flute side by side, never added into one %" },
-      { phase: "Phase 1", label: "Straight Flute", hint: "Weeks 1–7 · the group that started in this batch" },
-      { phase: "Phase 2", label: "Side Flute", hint: "Weeks 8–14 · the group that started one batch earlier" }
+      { phase: "Phase 1", label: "Gold Hackathon", hint: "Weeks 1–6 · Sunday hackathon + Thursday Inner Circle" }
     ];
     const fluteLabel = (phase = state.phase) => (FLUTES.find(f => f.phase === phase) || FLUTES[0]).label;
     const CUSTOMER_SCREENS = ["learners", "learner"];
@@ -3017,7 +3007,7 @@
     const SCREEN_TITLES = {
       overview: "Hackathon Overview",
       sessions: "Sessions Calendar & Metrics",
-      journey: "14-Week Journey of a Group",
+      journey: "6-Week Journey of a Batch",
       session: "Session Attendance Detail",
       learners: "Paid Learners Directory",
       learner: "Learner Profile",
@@ -3030,8 +3020,8 @@
     // Page header (module page pattern): kicker, title, one plain line saying what the page is for
     const SCREEN_META = {
       overview: { kicker: "Hackathon", title: "Overview", desc: "How the batch is doing: who came, who is still coming, and who needs a call." },
-      sessions: { kicker: "Hackathon", title: "Sessions", desc: "Every Sunday learning and Tue/Thu practice session, with who joined and who stayed." },
-      journey: { kicker: "Hackathon", title: "14-week journey", desc: "One group from week 1 to week 14, across both phases." },
+      sessions: { kicker: "Hackathon", title: "Sessions", desc: "Every Sunday hackathon and Thursday Inner Circle session, with who joined and who stayed." },
+      journey: { kicker: "Hackathon", title: "6-week journey", desc: "One batch from week 1 to week 6." },
       learners: { kicker: "Learners", title: "Learners", desc: "Everyone who paid on TagMango, with their attendance and regularity." },
       lists: { kicker: "Outreach", title: "Lists", desc: "Who to call, who dropped off and who to invite. Export or copy numbers; nothing is sent from here." },
       review: { kicker: "Matching", title: "Review Queue", desc: "Zoom names we could not match to a paid learner. Confirmed matches are remembered." },
@@ -3116,7 +3106,7 @@
       retPick: null,               // Retention: the number that was clicked {fl, kind, i, combo, weeks} → its people
       retPickLimit: 50,
       retCombine: {},              // Retention: weeks picked in "Combine weeks", per flute (week indexes)
-      phase: "All",
+      phase: "Phase 1",
       region: "All",
       theme: "light",              // light only (30 Nov review: no dark mode)
       sidebarCollapsed: false,
@@ -3591,7 +3581,7 @@
       const o = offset2 == null ? P2_WEEK_OFFSET_FALLBACK : offset2;
       if (state.phase === "Phase 1") return `W${week}`;
       if (state.phase === "Phase 2") return `W${week + o}`;
-      return `W${week} / W${week + o}`; // both flutes: Straight week / Side week
+      return `W${week} / W${week + o}`; // both phases: Straight week / Side week
     }
 
     function matchesPhaseRegion(row) {
@@ -3684,7 +3674,7 @@
             <h2 style="margin:0 0 6px 0;font-size:16px;">No batches yet</h2>
             <p style="margin:0;color:var(--text-muted);max-width:480px;">
               ${isAdmin()
-                ? "Create the first 7-week batch (it starts on a Sunday) and link its Zoom meetings. Attendance appears here after the first sync."
+                ? "Create the first 6-week batch (it starts on a Sunday) and link its Zoom meetings. Attendance appears here after the first sync."
                 : "An admin needs to add the first batch before attendance can be shown."}
             </p>
           </div>
@@ -3832,7 +3822,7 @@
       const useP2 = state.phase !== "Phase 1" && !!p2;
       const parts = [useP1 ? p1 : null, useP2 ? p2 : null].filter(Boolean);
       const sum = k => parts.reduce((t, p) => t + (Number(p[k]) || 0), 0);
-      const weeks = batch.totalWeeks || 7;
+      const weeks = batch.totalWeeks || PROGRAM_WEEKS;
       const offset2 = p2 && p2.weekOffset != null ? p2.weekOffset : P2_WEEK_OFFSET_FALLBACK;
 
       const weekly = [];
@@ -3871,7 +3861,7 @@
     }
 
     // One definition per number (review 1 Dec), used by the Overview, the Retention page and the assistant
-    const RETENTION_RULE = "Of the paid learners who came in the flute's first week (week 1 for Straight, week 8 for Side; any session, 20+ minutes), how many came in the latest week (any session). Straight and Side are separate groups and are never added together. \"Sunday only\" is the same idea counting only the Sunday class.";
+    const RETENTION_RULE = "Of the paid learners who came in week 1 (any session, 20+ minutes), how many came in the latest week (any session: Sunday hackathon or Thursday Inner Circle). \"Sunday only\" is the same idea counting only the Sunday hackathon.";
     function sundayRetText(s, k) {
       if (!s || s.w1Synced === false || !s.w1Attended || !s.currentWeek) return "Sunday only: needs the first Sunday";
       const kept = (s.weeklyRetainedFromW1 || [])[s.currentWeek - 1] ?? 0;
@@ -3881,7 +3871,7 @@
     /** One flute's card: its own paid learners, week 1, this week, retention, never came, finished and calls. */
     function stageCardHtml(k, s, ovS, rules, goal, prevBatch) {
       if (!s) return "";
-      const side = k === "p2", ph = side ? "Phase 2" : "Phase 1", off = side ? 7 : 0;
+      const side = k === "p2", ph = side ? "Phase 2" : "Phase 1", off = side ? PROGRAM_WEEKS : 0;
       const mine = arr => (arr || []).filter(x => x.phase === ph && (state.region === "All" || x.region === state.region));
       const toCall = TODAY_CALL_KEYS.reduce((t, key) => t + mine((ovS.callLists || {})[key]).length, 0);
       const prio = PRIORITY_CALL_KEYS.reduce((t, key) => t + mine((ovS.callLists || {})[key]).length, 0);
@@ -3893,13 +3883,13 @@
         <div class="st-row ${go ? "clickable" : ""}" ${go ? `onclick="event.stopPropagation(); ${go}"` : ""}>
           <span class="st-l">${label}</span><span class="st-v tabular">${value}</span><span class="st-s">${sub}</span>
         </div>`;
-      const lastWeekOfStage = side ? 14 : 7;
+      const lastWeekOfStage = side ? 2 * PROGRAM_WEEKS : PROGRAM_WEEKS;
       return `
         <div class="card stage-card ${side ? "side" : "straight"}">
           <div class="card-header">
             <div>
-              <h2 class="card-title">${side ? "Side Flute" : "Straight Flute"} <span class="badge ${side ? "badge-blue" : "badge-teal"}">weeks ${side ? "8–14" : "1–7"}</span></h2>
-              <p class="card-subtitle">${side ? "The group that started one batch earlier" : "The group that started in this batch"}${s.anyWeek ? ` · now in week ${s.anyWeek + off} of 14` : ""}</p>
+              <h2 class="card-title">${side ? "Phase 2" : "Gold Hackathon"} <span class="badge ${side ? "badge-blue" : "badge-teal"}">weeks ${side ? `${PROGRAM_WEEKS + 1}–${2 * PROGRAM_WEEKS}` : `1–${PROGRAM_WEEKS}`}</span></h2>
+              <p class="card-subtitle">${side ? "The group that started one batch earlier" : "The group that started in this batch"}${s.anyWeek ? ` · now in week ${s.anyWeek + off} of ${side ? 2 * PROGRAM_WEEKS : PROGRAM_WEEKS}` : ""}</p>
             </div>
             ${state.phase === "All" ? `<button class="btn btn-sm" onclick="setFlute('${ph}')">Open ${side ? "Side" : "Straight"}</button>` : ""}
           </div>
@@ -3931,7 +3921,7 @@
       return `
         <section class="grid-2 call-strip-wrap">
           <div class="card call-strip">
-            <div class="card-header"><div><h2 class="card-title">Calls</h2><p class="card-subtitle">${c.latestSunday ? `This week = since Sunday ${esc(fmtDate(c.latestSunday))}. Last week = ${c.sundayBefore ? esc(fmtDate(c.sundayBefore)) : "–"} to ${esc(fmtDate(c.latestSunday))}.` : "No Sunday synced yet."} All flutes.</p></div></div>
+            <div class="card-header"><div><h2 class="card-title">Calls</h2><p class="card-subtitle">${c.latestSunday ? `This week = since Sunday ${esc(fmtDate(c.latestSunday))}. Last week = ${c.sundayBefore ? esc(fmtDate(c.sundayBefore)) : "–"} to ${esc(fmtDate(c.latestSunday))}.` : "No Sunday synced yet."} This batch.</p></div></div>
             <div class="cs-row">
               ${box(c.thisWeek.made, "calls this week", `${fmtNum(c.thisWeek.people)} people`)}
               ${box(c.thisWeek.reached, "reached", c.thisWeek.made ? `${fmtPct(c.thisWeek.reached, c.thisWeek.made)} of calls` : "")}
@@ -3941,12 +3931,12 @@
             <p class="muted cs-reasons">${c.topReasons.length ? `Top reasons: ${c.topReasons.map(x => `${esc(x.reason)} (${fmtNum(x.n)})`).join(" · ")}` : "No reasons logged yet. After two weeks of logging, the top three reasons for drop-off show here."}</p>
           </div>
           <div class="card call-strip">
-            <div class="card-header"><div><h2 class="card-title">Next level</h2><p class="card-subtitle">Finished = came in the flute's last week. Interest comes from the callers' "Next level" answer.</p></div></div>
+            <div class="card-header"><div><h2 class="card-title">Next level</h2><p class="card-subtitle">Finished = came in the batch's last week. Interest comes from the callers' "Next level" answer.</p></div></div>
             <div class="nl-rows">
               ${nl.map(([, x]) => `
                 <div class="nl-row">
                   <b>${esc(x.flute)}</b>
-                  <span>${x.finished == null ? `Finished: week ${x.flute === "Side Flute" ? 14 : 7} not run yet` : `Finished: <b>${fmtNum(x.finished)}</b> of ${fmtNum(x.paid)}`}</span>
+                  <span>${x.finished == null ? `Finished: week ${x.flute === "Phase 2" ? 2 * PROGRAM_WEEKS : PROGRAM_WEEKS} not run yet` : `Finished: <b>${fmtNum(x.finished)}</b> of ${fmtNum(x.paid)}`}</span>
                   <span>Interested: <b>${fmtNum(x.interested)}</b> · not now ${fmtNum(x.notNow)} · no ${fmtNum(x.notInterested)}</span>
                   <span class="muted" title="TagMango gives only each buyer's latest product name, so the CRM can't tell yet who bought the next level">Bought next level: not in the CRM yet</span>
                 </div>`).join("")}
@@ -3959,13 +3949,13 @@
     function funnelStripHtml(funnels, stageKeys) {
       if (!funnels || state.region !== "All") return "";
       const rows = [];
-      if (stageKeys.includes("p1") && funnels.straight) rows.push(["Straight Flute group", funnels.straight]);
-      if (stageKeys.includes("p2") && funnels.side) rows.push(["Side Flute group", funnels.side]);
+      if (stageKeys.includes("p1") && funnels.straight) rows.push(["Gold Hackathon group", funnels.straight]);
+      if (stageKeys.includes("p2") && funnels.side) rows.push(["Phase 2 group", funnels.side]);
       if (!rows.length) return "";
       const step = (label, n, base, note) => `<div class="fn-step ${n == null ? "dim" : ""}"><b class="tabular">${n == null ? "–" : fmtNum(n)}</b><span>${label}</span><small>${n == null ? (note || "not yet") : base ? `${fmtPct(n, base)} of paid` : ""}</small></div>`;
       return `
         <section class="card funnel-strip">
-          <div class="card-header"><div><h2 class="card-title">The 14-week journey</h2><p class="card-subtitle">Each group from payment to the end. "Came" = any session that week, 20+ min. Straight week 7 → Side week 8 is the first real sale.</p></div></div>
+          <div class="card-header"><div><h2 class="card-title">The 6-week journey</h2><p class="card-subtitle">Each batch from payment to the end. "Came" = Sunday hackathon or Thursday Inner Circle that week, 20+ min.</p></div></div>
           ${rows.map(([label, f]) => `
             <div class="fn-row">
               <div class="fn-label">${esc(label)}<small>started ${esc(fmtDate(f.cohort))}</small></div>
@@ -3973,9 +3963,7 @@
                 ${step("paid", f.paid, null)}
                 ${step("came week 1", f.w1, f.paid)}
                 ${step("came week 4", f.w4, f.paid)}
-                ${step("came week 7", f.w7, f.paid)}
-                ${step("joined Side (week 8)", f.joinedSide, f.paid, "next batch")}
-                ${step(f.finishedSide == null && f.sideWeekNow ? `came week ${f.sideWeekNow}` : "finished (week 14)", f.finishedSide ?? f.sideNow ?? null, f.paid, "next batch")}
+                ${step(`came week ${PROGRAM_WEEKS} (finished)`, f.w7, f.paid)}
                 ${step("bought next level", null, null, "not in the CRM yet")}
               </div>
               ${f.w7ToW8 ? `<p class="fn-note">Of the ${fmtNum(f.w7ToW8.of)} who came in week 7, <b>${fmtNum(f.w7ToW8.came)}</b> (${fmtPct(f.w7ToW8.came, f.w7ToW8.of)}) came in week 8.</p>` : ""}
@@ -3991,7 +3979,7 @@
             <div>
               <h2 style="margin:0 0 6px 0;font-size:16px;">No Zoom meetings linked to this batch yet</h2>
               <p style="margin:0;color:var(--text-muted);max-width:520px;">
-                ${esc(batch.name)} has no Sunday learning or Tue/Thu practice meetings linked, so there is nothing to pull from Zoom.
+                ${esc(batch.name)} has no Sunday hackathon or Thursday Inner Circle meetings linked, so there is nothing to pull from Zoom.
                 ${isAdmin() ? "" : " Ask an admin to link them in Settings."}
               </p>
             </div>
@@ -4136,7 +4124,7 @@
         const srcs = (boot.sync && boot.sync.sources) || [];
         const openA = openAlerts(alerts).length;
         const dotOf = st => (st === "Sync failed" ? "red" : st === "Partial" || st === "Never synced" || st === "Not connected" ? "amber" : "green");
-        const weekKick = stageKeys.map(k => ps[k] && ps[k].anyWeek ? `${k === "p1" ? "Straight" : "Side"} week ${ps[k].anyWeek + (k === "p2" ? 7 : 0)} of ${k === "p1" ? 7 : 14}` : "").filter(Boolean).join(" · ");
+        const weekKick = stageKeys.map(k => ps[k] && ps[k].anyWeek ? `${k === "p1" ? "Gold Hackathon" : "Phase 2"} week ${ps[k].anyWeek + (k === "p2" ? PROGRAM_WEEKS : 0)} of ${k === "p1" ? PROGRAM_WEEKS : 2 * PROGRAM_WEEKS}` : "").filter(Boolean).join(" · ");
         html += `
           <section class="fg-hero" aria-label="Today's calls">
             <div class="fg-hero-text">
@@ -4164,17 +4152,17 @@
       }
 
       // One card per flute, side by side. Every % says what it is "of". Stages are never blended into one %.
-      html += `<section class="${stageKeys.length > 1 ? "grid-2" : ""} stage-cards" aria-label="Straight and Side Flute">${stageKeys.map(k => stageCardHtml(k, ps[k], ovS, rules, goal, prevBatch)).join("")}</section>`;
+      html += `<section class="${stageKeys.length > 1 ? "grid-2" : ""} stage-cards" aria-label="Straight and Phase 2">${stageKeys.map(k => stageCardHtml(k, ps[k], ovS, rules, goal, prevBatch)).join("")}</section>`;
       html += callStripHtml(rules);
       html += funnelStripHtml(res.data.funnels, stageKeys);
 
       // The four tiles of one flute: came, came back after a call, paid never came, next session
       if (stageKeys.length === 1) {
-        const sunNow = (ovS.lastSessions || []).filter(x => x.type === "Sunday Learning" && matchesPhaseRegion(x));
+        const sunNow = (ovS.lastSessions || []).filter(x => x.type === "Sunday Hackathon" && matchesPhaseRegion(x));
         const neverT = (ovS.neverCame || []).filter(matchesPhaseRegion).length;
         const cbT = (ovS.calledBack || []).filter(matchesPhaseRegion);
         const nextT = (ovS.nextSessions || []).filter(matchesPhaseRegion)[0];
-        const typeT = t => ({ "Sunday Learning": "Learning", "Tuesday Practice": "Practice", "Thursday Q&A": "Q&A" }[t] || t);
+        const typeT = t => ({ "Sunday Hackathon": "Hackathon", "Tuesday Practice": "Practice", "Thursday Inner Circle": "Q&A" }[t] || t);
         const tile = (label, num, sub, go, tip) => `
           <div class="kpi-card fg-tile ${go ? "clickable" : ""}" ${go ? `onclick="${go}"` : ""} ${tip ? `title="${esc(tip)}"` : ""}>
             <div class="kpi-label"><span>${label}</span></div>
@@ -4185,7 +4173,7 @@
           <section class="fg-tiles" aria-label="This week in numbers">
             ${tile("Came on Sunday", agg.current == null ? "–" : fmtNum(agg.current),
               agg.current == null ? "No Sunday synced yet" : `${fmtPct(agg.current, den)} of ${fmtNum(den)} paid learners`,
-              !canSessions ? "" : sunNow.filter(x => x.date === (sunNow[0] || {}).date).length === 1 ? `navigate('#/session/${encodeURIComponent(sunNow[0].id)}')` : "openSessionsType('Sunday Learning')",
+              !canSessions ? "" : sunNow.filter(x => x.date === (sunNow[0] || {}).date).length === 1 ? `navigate('#/session/${encodeURIComponent(sunNow[0].id)}')` : "openSessionsType('Sunday Hackathon')",
               `Paid learners who stayed at least ${rules.attendedMinMinutes} minutes in the latest Sunday learning session.`)}
             ${tile("Came back after a call", cbT.length ? fmtNum(cbT.filter(x => x.came).length) : "0",
               cbT.length ? `of ${fmtNum(cbT.length)} called before the latest Sunday` : "No calls logged before the latest Sunday",
@@ -4193,7 +4181,7 @@
               "Learners called between the last two Sundays who then came on the latest Sunday.")}
             ${tile("Paid, never came", fmtNum(neverT), `${fmtPct(neverT, den)} of ${fmtNum(den)} paid learners`,
               canAccessHash("#/learners") ? `openNeverCame()` : "",
-              `Paid, but no session of ${rules.attendedMinMinutes}+ minutes in this flute so far. The same people as the "Paid, never came" call list (plus anyone who paid late).`)}
+              `Paid, but no session of ${rules.attendedMinMinutes}+ minutes in this batch so far. The same people as the "Paid, never came" call list (plus anyone who paid late).`)}
             ${tile("Next session", nextT ? `${esc(nextT.day)} ${esc(fmtDate(nextT.date).replace(/ \d{4}$/, ""))}` : "–",
               nextT ? `${esc(typeT(nextT.type))}, ${nextT.time ? esc(t12(nextT.time)) + " IST" : "time to be confirmed"}` : "No session scheduled",
               canSessions ? `openSessionsType('All')` : "", "")}
@@ -4208,7 +4196,7 @@
         const cbCame = cb.filter(x => x.came).length;
         const lastS = (ovS.lastSessions || []).filter(matchesPhaseRegion).slice(0, 3);
         const nextS = (ovS.nextSessions || []).filter(matchesPhaseRegion)[0];
-        const typeShort = t => ({ "Sunday Learning": "Learning", "Tuesday Practice": "Practice", "Thursday Q&A": "Q&A" }[t] || t);
+        const typeShort = t => ({ "Sunday Hackathon": "Hackathon", "Tuesday Practice": "Practice", "Thursday Inner Circle": "Q&A" }[t] || t);
         const item = (ico, title, text, btn) => `<div class="also-i"><span class="also-ic">${iconSvg(ico, 16)}</span><div class="also-t"><b>${title}</b><span>${text}</span></div>${btn}</div>`;
         html += `
           <section class="fg-two">
@@ -4229,15 +4217,15 @@
                 <div class="sess-row ${canSessions ? "clickable" : ""}" ${canSessions ? `onclick="navigate('#/session/${encodeURIComponent(x.id)}')"` : ""}>
                   <div class="sess-when"><b>${esc(x.day)} ${esc(fmtDate(x.date))}</b><span>${esc(typeShort(x.type))}, week ${esc(x.weekLabel ?? x.week)}</span></div>
                   <div class="sess-what"><b>${fmtNum(x.came)}</b> came${x.avgMinutes != null ? ` · ${fmtNum(x.avgMinutes)} min on average` : ""}</div>
-                  <div class="sess-bar" title="${x.cohort ? `${fmtPct(x.came, x.cohort)} of ${fmtNum(x.cohort)} paid learners` : ""}"><span style="width:${x.cohort ? Math.min(100, Math.round((x.came / x.cohort) * 100)) : 0}%" class="${x.type === "Sunday Learning" ? "strong" : ""}"></span></div>
+                  <div class="sess-bar" title="${x.cohort ? `${fmtPct(x.came, x.cohort)} of ${fmtNum(x.cohort)} paid learners` : ""}"><span style="width:${x.cohort ? Math.min(100, Math.round((x.came / x.cohort) * 100)) : 0}%" class="${x.type === "Sunday Hackathon" ? "strong" : ""}"></span></div>
                   ${canSessions ? `<button class="btn btn-sm" onclick="event.stopPropagation(); navigate('#/session/${encodeURIComponent(x.id)}')">Open</button>` : ""}
                 </div>`).join("") : `<p class="muted">No session has been synced yet.</p>`}
-              <p class="muted" style="font-size:12px;margin:10px 0 0;">Bars: share of that flute's paid learners who came (20+ min).</p>
+              <p class="muted" style="font-size:12px;margin:10px 0 0;">Bars: share of the batch's paid learners who came (20+ min).</p>
             </div>
           </section>`;
       }
 
-      // "More numbers" are for one flute at a time: with both flutes they would blend two groups into one %
+      // "More numbers" are for one flute at a time: with both phases they would blend two groups into one %
       if (stageKeys.length === 1) html += `<h2 class="sec-title fg-more">More numbers · ${esc(fluteLabel())}</h2>`;
 
       if (stageKeys.length === 1) html += `
@@ -4258,19 +4246,19 @@
               <span class="kpi-primary tabular">${noW1 ? "–" : fmtPct(agg.w1, den)}</span>
               <span class="kpi-counts">${noW1 ? "Not in Zoom yet" : `${fmtNum(agg.w1)} of ${fmtNum(den)} ${denWord}`}</span>
             </div>
-            <div class="kpi-foot">${noW1 ? `Zoom data starts at week ${esc(agg.firstSyncedWeek)} · weeks before need backfill` : `Sunday Learning (≥${esc(rules.attendedMinMinutes)} min)${agg.w1Unmatched ? ` · +${fmtNum(agg.w1Unmatched)} attendees not matched to a paid learner` : ""}`}</div>
-            <details class="how" onclick="event.stopPropagation()"><summary>How this number is built</summary><p>Paid learners who stayed at least ${esc(rules.attendedMinMinutes)} minutes in the week-1 Sunday Learning session. All joins on the same day are added together; overlapping devices count once.</p></details>
+            <div class="kpi-foot">${noW1 ? `Zoom data starts at week ${esc(agg.firstSyncedWeek)} · weeks before need backfill` : `Sunday Hackathon (≥${esc(rules.attendedMinMinutes)} min)${agg.w1Unmatched ? ` · +${fmtNum(agg.w1Unmatched)} attendees not matched to a paid learner` : ""}`}</div>
+            <details class="how" onclick="event.stopPropagation()"><summary>How this number is built</summary><p>Paid learners who stayed at least ${esc(rules.attendedMinMinutes)} minutes in the week-1 Sunday Hackathon session. All joins on the same day are added together; overlapping devices count once.</p></details>
           </div>
 
-          <div class="kpi-card clickable" onclick="${(() => { const sun = (ovS.lastSessions || []).find(x => x.type === "Sunday Learning" && matchesPhaseRegion(x)); const sameDay = (ovS.lastSessions || []).filter(x => x.type === "Sunday Learning" && matchesPhaseRegion(x) && sun && x.date === sun.date).length;
-                return canSessions && sun && sameDay > 1 ? "openSessionsType('Sunday Learning')" : canSessions && sun ? `navigate('#/session/${encodeURIComponent(sun.id)}')` : (canSessions ? "openSessionsType('All')" : "navigate('#/journey')"); })()}" title="Open the latest Sunday session">
+          <div class="kpi-card clickable" onclick="${(() => { const sun = (ovS.lastSessions || []).find(x => x.type === "Sunday Hackathon" && matchesPhaseRegion(x)); const sameDay = (ovS.lastSessions || []).filter(x => x.type === "Sunday Hackathon" && matchesPhaseRegion(x) && sun && x.date === sun.date).length;
+                return canSessions && sun && sameDay > 1 ? "openSessionsType('Sunday Hackathon')" : canSessions && sun ? `navigate('#/session/${encodeURIComponent(sun.id)}')` : (canSessions ? "openSessionsType('All')" : "navigate('#/journey')"); })()}" title="Open the latest Sunday session">
             <div class="kpi-label"><span>Current week${agg.currentWeek ? ` (${esc(wl(agg.currentWeek))})` : ""} attendance</span></div>
             <div class="kpi-value-row">
               <span class="kpi-primary tabular">${fmtPct(agg.current, den)}</span>
               <span class="kpi-counts">${fmtNum(agg.current)} of ${fmtNum(den)} ${denWord}</span>
             </div>
             <div class="kpi-foot">${batch.status === "Completed" ? "Batch completed" : `Calendar week ${fmtNum(batch.calendarWeek)} of ${fmtNum(batch.totalWeeks)}`}</div>
-            <details class="how" onclick="event.stopPropagation()"><summary>How this number is built</summary><p>Paid learners who stayed at least ${esc(rules.attendedMinMinutes)} minutes in the latest synced Sunday Learning session, out of all paid learners.</p></details>
+            <details class="how" onclick="event.stopPropagation()"><summary>How this number is built</summary><p>Paid learners who stayed at least ${esc(rules.attendedMinMinutes)} minutes in the latest synced Sunday Hackathon session, out of all paid learners.</p></details>
           </div>
 
           <div class="kpi-card ${canAccessHash("#/journey") ? "clickable" : ""}" ${canAccessHash("#/journey") ? `onclick="navigate('#/journey')" title="See who is still coming, week by week"` : ""}>
@@ -4299,7 +4287,7 @@
               <span class="kpi-primary tabular">${fmtPct(ps[stageKeys[0]].paidAfterStart || 0, den)}</span>
               <span class="kpi-counts">${fmtNum(ps[stageKeys[0]].paidAfterStart || 0)} of ${fmtNum(den)} ${denWord}</span>
             </div>
-            <div class="kpi-foot">${stageKeys[0] === "p2" ? "Side Flute is the earlier group continuing, so nobody joins it late" : `Paid after the first Sunday (${esc(fmtDate(batch.startDate))}) · ${fmtNum(listN("paid_after_start"))} came 0–1 week: offer the next batch`}</div>
+            <div class="kpi-foot">${stageKeys[0] === "p2" ? "Phase 2 is the earlier group continuing, so nobody joins it late" : `Paid after the first Sunday (${esc(fmtDate(batch.startDate))}) · ${fmtNum(listN("paid_after_start"))} came 0–1 week: offer the next batch`}</div>
             <details class="how" onclick="event.stopPropagation()"><summary>How this number is built</summary><p>Paid learners whose TagMango payment date is after the batch's first Sunday. Those who came 0 or 1 week are on the "Paid late: move to next batch" list: offer them week 1 of the next batch. Those who came 2+ weeks stay on the normal lists.</p></details>
           </div>
 
@@ -4314,7 +4302,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Who came each week (% of paid learners)</h2>
-                <p class="card-subtitle">Paid learners = 100%. Each week: how many of them came 20+ min to any class (Sunday, Tuesday or Thursday).${goal != null ? ` Goal: ${esc(goal)}% by the last week.` : ""}${prevBatch ? ` Faded line: ${esc(prevBatch.shortName)} batch${state.region !== "All" ? " (all regions)" : ""}.` : " No previous batch to compare."}</p>
+                <p class="card-subtitle">Paid learners = 100%. Each week: how many of them came 20+ min to any class (Sunday hackathon or Thursday Inner Circle).${goal != null ? ` Goal: ${esc(goal)}% by the last week.` : ""}${prevBatch ? ` Faded line: ${esc(prevBatch.shortName)} batch${state.region !== "All" ? " (all regions)" : ""}.` : " No previous batch to compare."}</p>
                 ${canAccessHash("#/journey") ? `<button class="link-btn card-link" onclick="navigate('#/journey')">Open 14-week journey →</button>` : ""}
               </div>
               ${goal != null ? `<span class="badge badge-teal">Goal ${esc(goal)}%</span>` : ""}
@@ -4325,9 +4313,9 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">New and returning learners each week · ${esc(newRetFlute() === "side" ? "Side Flute" : "Straight Flute")}</h2>
+                <h2 class="card-title">New and returning learners each week · ${esc(newRetFlute() === "side" ? "Phase 2" : "Gold Hackathon")}</h2>
                 <p class="card-subtitle">Paid learners who came 20+ min to any class that week. <b>New</b> = the first week they came. <b>Came back</b> = they also came in an earlier week. Same numbers as the Retention page${state.region !== "All" ? " (all regions)" : ""}. Tap a bar to see the people.</p>
-                ${state.phase === "All" ? `<div class="sess-chips" role="group" aria-label="Flute" style="margin-top:6px;">${[["straight", "Straight Flute (W1–7)"], ["side", "Side Flute (W8–14)"]].map(([k, t]) => `<button class="sess-chip" aria-pressed="${newRetFlute() === k}" style="${newRetFlute() === k ? "border-color:var(--accent);color:var(--accent);" : ""}" onclick="setNewRetFlute('${k}')">${t}</button>`).join("")}</div>` : ""}
+                ${state.phase === "All" ? `<div class="sess-chips" role="group" aria-label="Flute" style="margin-top:6px;">${[["straight", "Gold Hackathon (W1–7)"], ["side", "Phase 2 (W8–14)"]].map(([k, t]) => `<button class="sess-chip" aria-pressed="${newRetFlute() === k}" style="${newRetFlute() === k ? "border-color:var(--accent);color:var(--accent);" : ""}" onclick="setNewRetFlute('${k}')">${t}</button>`).join("")}</div>` : ""}
                 ${canAccessHash("#/journey") ? `<button class="link-btn card-link" onclick="navigate('#/journey')">Open Retention →</button>` : ""}
               </div>
             </div>
@@ -4361,8 +4349,8 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Weekly Attendance Funnel</h2>
-                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Sunday Learning')">Open Sunday sessions →</button>` : ""}
-                <p class="card-subtitle">Sunday Learning · paid learners → joined → attended → stayed${funnel.unmatchedAttended ? ` · +${fmtNum(funnel.unmatchedAttended)} unmatched attendees not counted` : ""}</p>
+                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Sunday Hackathon')">Open Sunday sessions →</button>` : ""}
+                <p class="card-subtitle">Sunday Hackathon · paid learners → joined → attended → stayed${funnel.unmatchedAttended ? ` · +${fmtNum(funnel.unmatchedAttended)} unmatched attendees not counted` : ""}</p>
               </div>
               ${availableWeeks.length ? `
                 <select class="select-control" id="funnel-week" aria-label="Select funnel week" onchange="changeFunnelWeek(this.value)">
@@ -4404,39 +4392,28 @@
 
       const bothPhases = agg.useP1 && agg.useP2;
       html += `
-        <section class="grid-3" aria-label="Session type trends">
+        <section class="grid-2" aria-label="Session type trends">
           <div class="card">
             <div class="card-header" style="margin-bottom:8px;">
               <div>
-                <h3 class="card-title">Sunday Learning</h3>
-                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Sunday Learning')">Open Sunday Learning sessions →</button>` : ""}
+                <h3 class="card-title">Sunday Hackathon</h3>
+                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Sunday Hackathon')">Open Sunday Hackathon sessions →</button>` : ""}
                 <p class="card-subtitle">% of ${denWord} attending (≥${esc(rules.attendedMinMinutes)} min)${bothPhases ? " · Straight solid, Side dashed" : ""}</p>
               </div>
               <span class="badge badge-teal">Core</span>
             </div>
-            <div class="chart-box-sm"><canvas id="chart-type-sun" aria-label="Sunday learning attendance rate" role="img"></canvas></div>
+            <div class="chart-box-sm"><canvas id="chart-type-sun" aria-label="Sunday hackathon attendance rate" role="img"></canvas></div>
           </div>
           <div class="card">
             <div class="card-header" style="margin-bottom:8px;">
               <div>
-                <h3 class="card-title">Tuesday Practice</h3>
-                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Tuesday Practice')">Open Tuesday Practice sessions →</button>` : ""}
+                <h3 class="card-title">Thursday Inner Circle</h3>
+                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Thursday Inner Circle')">Open Thursday Inner Circle sessions →</button>` : ""}
                 <p class="card-subtitle">Shared Zoom · split by date${bothPhases ? " · Straight solid, Side dashed" : ""}</p>
               </div>
-              <span class="badge badge-slate">Practice</span>
+              <span class="badge badge-slate">Inner Circle</span>
             </div>
-            <div class="chart-box-sm"><canvas id="chart-type-tue" aria-label="Tuesday practice attendance rate" role="img"></canvas></div>
-          </div>
-          <div class="card">
-            <div class="card-header" style="margin-bottom:8px;">
-              <div>
-                <h3 class="card-title">Thursday Q&amp;A</h3>
-                ${canSessions ? `<button class="link-btn card-link" onclick="openSessionsType('Thursday Q&A')">Open Thursday Q&amp;A sessions →</button>` : ""}
-                <p class="card-subtitle">Shared Zoom · split by date${bothPhases ? " · Straight solid, Side dashed" : ""}</p>
-              </div>
-              <span class="badge badge-slate">Q&amp;A</span>
-            </div>
-            <div class="chart-box-sm"><canvas id="chart-type-thu" aria-label="Thursday Q and A attendance rate" role="img"></canvas></div>
+            <div class="chart-box-sm"><canvas id="chart-type-thu" aria-label="Thursday Inner Circle attendance rate" role="img"></canvas></div>
           </div>
         </section>
       `;
@@ -4465,14 +4442,14 @@
       const legend = { position: "bottom", labels: { color: tickColor, boxWidth: 12, font: { size: 11 } } };
 
       // Review 2 Dec: every week as a % of the PAID learners (paid = 100%), any session (Sun, Tue or Thu, 20+ min).
-      // Both flutes = two lines, never one blended line. One flute: a dashed second line for the Sunday class only.
+      // Both phases = two lines, never one blended line. One flute: a dashed second line for the Sunday class only.
       const ofPaid = (p, key) => (p && p.paid ? (p[key] || []).slice(0, agg.weeks).map(v => (v == null ? null : Math.round((v / p.paid) * 100))) : []);
       const countsOf = (p, key) => (p ? (p[key] || []).slice(0, agg.weeks) : []);
       const line = (label, p, key, color, extra = {}) => ({ label, data: ofPaid(p, key), counts: countsOf(p, key), paid: p ? p.paid : 0, borderColor: color, backgroundColor: "transparent", fill: false, tension: 0.3, borderWidth: 2.5, pointRadius: 4, spanGaps: false, ...extra });
       const one = agg.useP1 ? agg.p1 : agg.p2;
       const datasets = agg.useP1 && agg.useP2 ? [
-        line("Straight Flute (% of paid, any session)", agg.p1, "weeklyAnyAttended", accentColor),
-        line("Side Flute (% of paid, any session)", agg.p2, "weeklyAnyAttended", "#13808C")
+        line("Gold Hackathon (% of paid, any session)", agg.p1, "weeklyAnyAttended", accentColor),
+        line("Phase 2 (% of paid, any session)", agg.p2, "weeklyAnyAttended", "#13808C")
       ] : [
         line(`${fluteLabel()} (% of paid, any session)`, one, "weeklyAnyAttended", accentColor, { backgroundColor: accentSoft, fill: true }),
         line("Sunday class only (% of paid)", one, "weeklySundayAttended", "#653cbd", { borderDash: [5, 4], borderWidth: 1.8, pointRadius: 3 })
@@ -4562,8 +4539,8 @@
         const el = document.getElementById(canvasId);
         if (!el) return;
         const sets = [];
-        if (agg.useP1) sets.push({ label: "Straight Flute", data: ((agg.p1.sessionTypeRates || {})[rateKey] || []).slice(0, agg.weeks), borderColor: color, backgroundColor: "transparent", borderWidth: 2, pointRadius: 3, tension: 0.3, spanGaps: false });
-        if (agg.useP2) sets.push({ label: "Side Flute", data: ((agg.p2.sessionTypeRates || {})[rateKey] || []).slice(0, agg.weeks), borderColor: color, borderDash: both ? [5, 4] : [], backgroundColor: "transparent", borderWidth: 2, pointRadius: 3, tension: 0.3, spanGaps: false });
+        if (agg.useP1) sets.push({ label: "Gold Hackathon", data: ((agg.p1.sessionTypeRates || {})[rateKey] || []).slice(0, agg.weeks), borderColor: color, backgroundColor: "transparent", borderWidth: 2, pointRadius: 3, tension: 0.3, spanGaps: false });
+        if (agg.useP2) sets.push({ label: "Phase 2", data: ((agg.p2.sessionTypeRates || {})[rateKey] || []).slice(0, agg.weeks), borderColor: color, borderDash: both ? [5, 4] : [], backgroundColor: "transparent", borderWidth: 2, pointRadius: 3, tension: 0.3, spanGaps: false });
         state.charts[canvasId] = new Chart(el, {
           type: "line",
           data: { labels: labels.map(l => l.replace(" · ", "/")), datasets: sets },
@@ -4605,13 +4582,13 @@
       return new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
     }
     const JOURNEY_STAGE_BADGE = {
-      "Completed": "badge-green", "In Side Flute": "badge-blue", "In Straight Flute": "badge-teal", "Finished Straight Flute": "badge-slate",
-      "Stopped in Side Flute": "badge-amber", "Did not continue": "badge-red", "Restarted next batch": "badge-slate",
-      "Came to Straight weeks": "badge-green", "Missed Straight weeks": "badge-amber", "New at Side Flute": "badge-blue"
+      "Completed": "badge-green", "In Phase 2": "badge-blue", "In Gold Hackathon": "badge-teal", "Finished Gold Hackathon": "badge-slate",
+      "Stopped in Phase 2": "badge-amber", "Did not continue": "badge-red", "Restarted next batch": "badge-slate",
+      "Came to Straight weeks": "badge-green", "Missed Straight weeks": "badge-amber", "New at Phase 2": "badge-blue"
     };
     /**
-     * Retention, by flute (30 Nov review): Straight Flute = this batch's new group, weeks 1–7.
-     * Side Flute = the group that started one batch earlier, all 14 weeks (their Straight weeks 1–7, then Side 8–14).
+     * Retention, by flute (30 Nov review): Gold Hackathon = this batch's new group, weeks 1–7.
+     * Phase 2 = the group that started one batch earlier, all 14 weeks (their Straight weeks 1–7, then Side 8–14).
      * Combined = both, summary only. Each week: came, new, came back, unique so far; hover for week combinations.
      */
     function renderJourney(el, ctx) {
@@ -4631,7 +4608,7 @@
           const J = getJ(state.batchId), D = getD(state.batchId, "straight");
           parts.push({ fl, J, D: [D], cohortBatch: cur });
         } else {
-          // Side Flute = this batch's Phase 2 people; weeks 1–7 are their Straight weeks in the previous batch
+          // Phase 2 = this batch's Phase 2 people; weeks 1–7 are their Straight weeks in the previous batch
           const J = getJ(state.batchId, true), D = getD(state.batchId, "side");
           parts.push({ fl, J, D: [D], cohortBatch: cur, prev });
         }
@@ -4646,18 +4623,18 @@
       if (pick) { el.innerHTML = retentionSection(parts[0], boot, false, true); return; }
       const detail = state.phase !== "All";
       el.innerHTML = parts.map(p => p.fl === "side" && !p.J.r.data.learners.length ? `
-        <section class="card"><h2 class="card-title">Side Flute</h2>
-          <p class="card-subtitle">Nobody in Side Flute in this batch could be matched to the previous batch's Straight Flute group.</p></section>${sideUnmatchedHtml(p.J.r.data)}`
+        <section class="card"><h2 class="card-title">Phase 2</h2>
+          <p class="card-subtitle">Nobody in Phase 2 in this batch could be matched to the previous batch's Gold Hackathon group.</p></section>${sideUnmatchedHtml(p.J.r.data)}`
         : retentionSection(p, boot, detail) + (p.fl === "side" ? sideUnmatchedHtml(p.J.r.data) : "")).join("") + (state.phase === "All" ? `
-        <p class="muted" style="font-size:13px;margin:0;">Pick <b>Straight Flute</b> or <b>Side Flute</b> in the left menu to see every person and their weeks.</p>` : "");
+        <p class="muted" style="font-size:13px;margin:0;">Pick <b>Gold Hackathon</b> or <b>Phase 2</b> in the left menu to see every person and their weeks.</p>` : "");
     }
 
     /** People at the Side sessions who weren't in the previous batch's Straight group: shown, never counted in a flute. */
     function sideUnmatchedHtml(j) {
       const u = j.unmatched || [];
       if (j.checkedAgainst === undefined) return "";
-      const from = j.checkedAgainst ? `the ${esc(j.checkedAgainst)} Straight Flute group` : "an earlier batch (the batch before this one isn't in the CRM)";
-      if (!u.length) return `<p class="muted" style="font-size:13px;margin:0 0 16px;">Everyone in Side Flute was matched to ${from}.</p>`;
+      const from = j.checkedAgainst ? `the ${esc(j.checkedAgainst)} Gold Hackathon group` : "an earlier batch (the batch before this one isn't in the CRM)";
+      if (!u.length) return `<p class="muted" style="font-size:13px;margin:0 0 16px;">Everyone in Phase 2 was matched to ${from}.</p>`;
       const open = state.sideUnmatchedOpen;
       const came = u.filter(x => x.sideMinutes > 0).length;
       return `
@@ -4665,13 +4642,13 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
               <h2 class="card-title" style="margin:0;">Not matched to a batch · ${fmtNum(u.length)}</h2>
-              <p class="card-subtitle" style="margin:4px 0 0;">${fmtNum(came)} came to Side Flute sessions${u.length > came ? ` and ${fmtNum(u.length - came)} only registered` : ""}, but weren't in ${from}. They are <b>not counted</b> in the Side Flute numbers above, so those numbers stay real. Check them in Customers.</p>
+              <p class="card-subtitle" style="margin:4px 0 0;">${fmtNum(came)} came to Phase 2 sessions${u.length > came ? ` and ${fmtNum(u.length - came)} only registered` : ""}, but weren't in ${from}. They are <b>not counted</b> in the Phase 2 numbers above, so those numbers stay real. Check them in Customers.</p>
             </div>
             <button class="btn btn-sm" onclick="state.sideUnmatchedOpen=!state.sideUnmatchedOpen;scheduleRender()">${open ? "Hide people" : "Show people"}</button>
           </div>
           ${open ? `
             <div class="table-wrap" style="margin-top:12px;"><table class="data-table">
-              <thead><tr><th>Name</th><th>Paid on</th><th style="text-align:right;">Side Flute min</th><th style="text-align:right;">Straight Flute min</th></tr></thead>
+              <thead><tr><th>Name</th><th>Paid on</th><th style="text-align:right;">Phase 2 min</th><th style="text-align:right;">Gold Hackathon min</th></tr></thead>
               <tbody>${u.map(x => `<tr>
                 <td class="name-cell" title="${esc(x.name)}">${isAdmin() ? `<a class="nm" href="#/learner/${Number(x.id)}">${esc(x.name)}</a>` : esc(x.name)}</td>
                 <td>${x.paymentDate ? esc(fmtDate(x.paymentDate)) : "–"}</td>
@@ -4709,8 +4686,8 @@
       cumulativeUnique: "Came at least once, {r}",
       allSoFar: "Came every week, {r}",
       sun: "Came to the Sunday class in week {w}",
-      tue: "Came to Tuesday practice in week {w}",
-      thu: "Came to Thursday Q&A in week {w}"
+      tue: "Came to a Tuesday session in week {w}",
+      thu: "Came to Thursday Inner Circle in week {w}"
     };
     function retPeopleOf(pick, weeks, learners) {
       const came = (l, k) => !!l.weeks[k] && l.weeks[k].status === "attended";
@@ -4761,7 +4738,7 @@
     }
     function retCombineHtml(fl, weeks, n) {
       const sel = (state.retCombine[fl] || []).filter(k => weeks[k] && weeks[k].held);
-      const chips = weeks.map((w, k) => `${n === 14 && k === 7 ? '<span class="muted" aria-hidden="true">·</span>' : ""}<button class="wk ${sel.includes(k) ? "on" : ""}" ${w.held ? "" : "disabled"} aria-pressed="${sel.includes(k)}" onclick="retCombineToggle('${fl}',${k})">W${k + 1}</button>`).join("");
+      const chips = weeks.map((w, k) => `${n === 2 * PROGRAM_WEEKS && k === PROGRAM_WEEKS ? '<span class="muted" aria-hidden="true">·</span>' : ""}<button class="wk ${sel.includes(k) ? "on" : ""}" ${w.held ? "" : "disabled"} aria-pressed="${sel.includes(k)}" onclick="retCombineToggle('${fl}',${k})">W${k + 1}</button>`).join("");
       let out = "";
       if (sel.length) {
         const ls = (state.retCombineLearners || {})[fl] || [];
@@ -4778,13 +4755,13 @@
       const rows = retPeopleOf(pick, weeks, learners);
       const expected = pick.kind === "all" || pick.kind === "any" ? null : retPickExpected(pick, weeks);
       const pg = pageOf(rows, state.retPickLimit, 50);
-      const strip = l => `<span class="jr-strip">${l.weeks.slice(0, n).map((w, k) => `${k === 7 ? '<i class="gap"></i>' : ""}<i class="${w.status}" title="Week ${w.label}${dates[k] ? " · " + fmtDate(dates[k]) : ""}: ${w.status}${w.d ? " (" + w.d.replace("S", "Sun ").replace("T", "Tue ").replace("H", "Thu").trim() + ")" : ""}"></i>`).join("")}</span>`;
+      const strip = l => `<span class="jr-strip">${l.weeks.slice(0, n).map((w, k) => `${n > PROGRAM_WEEKS && k === PROGRAM_WEEKS ? '<i class="gap"></i>' : ""}<i class="${w.status}" title="Week ${w.label}${dates[k] ? " · " + fmtDate(dates[k]) : ""}: ${w.status}${w.d ? " (" + w.d.replace("S", "Sun ").replace("T", "Tue ").replace("H", "Thu").trim() + ")" : ""}"></i>`).join("")}</span>`;
       return `
         <section class="card ret-people" id="ret-people">
           <div class="rp-head">
             <div>
               <button class="link-btn" style="margin:0 0 6px;" onclick="retPickClose()">← Back to Retention</button>
-              <h2 class="card-title" style="margin:0;">${pick.fl === "side" ? "Side Flute" : "Straight Flute"} · ${esc(retPickTitle(pick))} · ${fmtNum(rows.length)} ${rows.length === 1 ? "person" : "people"}</h2>
+              <h2 class="card-title" style="margin:0;">${pick.fl === "side" ? "Phase 2" : "Gold Hackathon"} · ${esc(retPickTitle(pick))} · ${fmtNum(rows.length)} ${rows.length === 1 ? "person" : "people"}</h2>
               <p class="card-subtitle" style="margin:4px 0 0;">${paidN ? `${Math.round((rows.length / paidN) * 100)}% of ${fmtNum(paidN)} paid. ` : ""}Each square is a week: filled = came 20+ min that week.${isAdmin() ? " Tap a name to open the learner." : ""}</p>
               ${expected != null && expected !== rows.length ? `<p class="text-amber" style="margin:4px 0 0;font-size:12.5px;">This list has ${fmtNum(rows.length)} people but the number shown was ${fmtNum(expected)}. Reload the page; if it stays, please tell the team.</p>` : ""}
             </div>
@@ -4792,7 +4769,7 @@
           ${pagerHtml(rows.length, pg, 50, "gotoRetPickPage")}
           <div class="table-wrap" style="margin-top:10px;">
             <table class="data-table">
-              <thead><tr><th>Learner</th><th>Phone</th><th>Region</th><th>${n === 14 ? "W1 ······ W7 · W8 ······ W14" : "W1 ······ W7"}</th><th class="num">Weeks</th></tr></thead>
+              <thead><tr><th>Learner</th><th>Phone</th><th>Region</th><th>${n === 2 * PROGRAM_WEEKS ? `W1 ······ W${PROGRAM_WEEKS} · W${PROGRAM_WEEKS + 1} ······ W${2 * PROGRAM_WEEKS}` : `W1 ······ W${PROGRAM_WEEKS}`}</th><th class="num">Weeks</th></tr></thead>
               <tbody>
                 ${pg.rows.map(l => {
                   const att = l.weeks.slice(0, n).filter(w => w.status === "attended").length;
@@ -4815,7 +4792,7 @@
     function retentionSection(p, boot, withPeople, peopleOnly) {
       const j = p.J.r.data, c = j.cohort, f = j.funnel;
       const side = p.fl === "side";
-      const n = side ? 14 : 7;
+      const n = side ? 2 * PROGRAM_WEEKS : PROGRAM_WEEKS;
       const det = p.D[0].r.data.weeks;
       const weeks = Array.from({ length: n }, (_, i) => det.find(w => w.week === i + 1) || { week: i + 1, held: false });
       const dates = (j.weekDates || []).slice(0, n);
@@ -4829,10 +4806,10 @@
       if (peopleOnly) return pick ? retPeopleHtml(pick, weeks, j.learners, n, dates, paidN) : "";
       const isOn = (kind, i, combo) => pick && pick.kind === kind && pick.i === i && (pick.combo || "") === (combo || "");
       const nBtn = (v, kind, i, combo) => `<button class="ret-n ${isOn(kind, i, combo) ? "on" : ""}" onclick="event.stopPropagation(); retPick('${fl}','${kind}',${i}${combo ? `,'${esc(combo)}'` : ""})" title="Show these people">${fmtNum(v)}</button>`;
-      const title = side ? "Side Flute" : "Straight Flute";
+      const title = side ? "Phase 2" : "Gold Hackathon";
       const sub = side
-        ? `The people in Side Flute now. Weeks 8–14: ${fmtDate(c.sideStart)} – ${fmtDate(c.sideEnd)}. Weeks 1–7 are their Straight Flute weeks${c.startDate ? ` in the batch that started ${fmtDate(c.startDate)}` : ""}. Only people from that group are counted here.`
-        : `The new group, started ${fmtDate(c.startDate)} · weeks 1–7 · ${fmtDate(c.startDate)} – ${fmtDate(c.phase1End)}.`;
+        ? `The people in Phase 2 now. Weeks 8–14: ${fmtDate(c.sideStart)} – ${fmtDate(c.sideEnd)}. Weeks 1–7 are their Gold Hackathon weeks${c.startDate ? ` in the batch that started ${fmtDate(c.startDate)}` : ""}. Only people from that group are counted here.`
+        : `The batch that started ${fmtDate(c.startDate)} · weeks 1–${PROGRAM_WEEKS} · ${fmtDate(c.startDate)} – ${fmtDate(c.phase1End)}.`;
       const combosHtml = w => {
         const e = Object.entries(w.combos || {}).sort((x, y) => x[0].split("+").length - y[0].split("+").length || x[0].localeCompare(y[0]));
         return e.length ? `<div class="pop-combos"><b>Came to all of</b>${e.map(([k, v]) => `<button class="pop-c" onclick="retPick('${fl}','combo',${w.week - 1},'${esc(k)}')"><span>${esc(k.replace(/\+/g, " + "))}</span><em>${fmtNum(v)}</em></button>`).join("")}</div>` : "";
@@ -4867,20 +4844,20 @@
         <section class="card">
           <div class="card-header"><div>
             <h2 class="card-title">${title} <span class="muted" style="font-weight:500;font-size:13px;">· ${fmtNum(f.learners)} paid learners</span></h2>
-            <p class="card-subtitle">${esc(sub)} "Came" = ${esc(boot.rules.attendedMinMinutes)}+ min in any session that week (Sunday, Tuesday or Thursday).</p>
+            <p class="card-subtitle">${esc(sub)} "Came" = ${esc(boot.rules.attendedMinMinutes)}+ min in any session that week (Sunday hackathon or Thursday Inner Circle).</p>
           </div></div>
           <div class="jr-funnel">
             ${side ? `
-              <div class="jr-step"><div class="l">Did Straight Flute first (weeks 1–7)</div><div class="n">${fmtNum(f.cameToStraight)}</div><div class="p">${pct(f.cameToStraight, f.learners)} of ${fmtNum(f.learners)} Side learners</div></div>
+              <div class="jr-step"><div class="l">Did Gold Hackathon first (weeks 1–7)</div><div class="n">${fmtNum(f.cameToStraight)}</div><div class="p">${pct(f.cameToStraight, f.learners)} of ${fmtNum(f.learners)} Side learners</div></div>
               ${step("Came in week 8 (first Side week)", f.startedSide, heldW(7), `${pct(f.startedSide, f.learners)} of Side learners`)}
               ${step(`Still coming in week ${f.latestSideWeek || "–"}`, f.latestSideRetained, f.latestSideWeek != null, `${pct(f.latestSideRetained, f.startedSide)} of the ${fmtNum(f.startedSide)} who came in week 8 · ${fmtNum(f.latestSideAttended)} came in all`)}
               ${step("Finished (came in week 14)", f.reachedW14, heldW(13), `${pct(f.reachedW14, f.learners)} of ${fmtNum(f.learners)} paid Side learners`)}`
             : `
               <div class="jr-step"><div class="l">Started (came in week 1)</div><div class="n">${fmtNum(f.startedW1)}</div><div class="p">of ${fmtNum(f.learners)} paid learners</div></div>
-              ${step("Still coming in week 7", f.reachedW7, heldW(6), `${pct(f.reachedW7, f.startedW1)} of the ${fmtNum(f.startedW1)} who came in week 1`)}`}
+              ${step(`Still coming in week ${PROGRAM_WEEKS}`, f.reachedW7, heldW(PROGRAM_WEEKS - 1), `${pct(f.reachedW7, f.startedW1)} of the ${fmtNum(f.startedW1)} who came in week 1`)}`}
           </div>
           <p class="jr-defn">${esc(RETENTION_RULE)}</p>
-          ${!side && f.sundayW1 != null ? `<p class="jr-defn"><b>Sunday only</b> (second line on the Overview): ${fmtNum(f.sundayW1)} came on the week-1 Sunday${heldW(6) ? `, and ${fmtNum(f.sundayW7)} of them (${pct(f.sundayW7, f.sundayW1)}) came on the week-7 Sunday` : ""}.</p>` : ""}
+          ${!side && f.sundayW1 != null ? `<p class="jr-defn"><b>Sunday only</b> (second line on the Overview): ${fmtNum(f.sundayW1)} came on the week-1 Sunday${heldW(PROGRAM_WEEKS - 1) ? `, and ${fmtNum(f.sundayW7)} of them (${pct(f.sundayW7, f.sundayW1)}) came on the week-${PROGRAM_WEEKS} Sunday` : ""}.</p>` : ""}
         </section>
         <section class="card">
           <div class="card-header"><div><h2 class="card-title">People attending each week (W1 → W${n})</h2>
@@ -4895,7 +4872,7 @@
           <div class="table-wrap ret-wrap">
             <table class="data-table ret-table">
               <thead>
-                ${side ? `<tr class="ret-groups"><th></th><th colspan="7">Straight Flute weeks (previous batch)</th><th class="gap"></th><th colspan="7">Side Flute weeks (this batch)</th></tr>` : ""}
+                ${side ? `<tr class="ret-groups"><th></th><th colspan="7">Gold Hackathon weeks (previous batch)</th><th class="gap"></th><th colspan="7">Phase 2 weeks (this batch)</th></tr>` : ""}
                 <tr><th></th>${weeks.map((w, i) => `${side && i === 7 ? '<th class="gap"></th>' : ""}<th class="num">W${i + 1}<small>${esc(shortDay(dates[i]))}</small></th>`).join("")}</tr>
               </thead>
               <tbody>
@@ -4907,8 +4884,7 @@
                 ${row("Unique so far", "cumulativeUnique", "Different people from W1 up to this week")}
                 ${row("Came every week so far", "allSoFar", "Never missed a week up to here")}
                 ${row("· on Sunday", "sun", "Came 20+ min to the Sunday class", "r-sub")}
-                ${row("· on Tuesday", "tue", "Came 20+ min to Tuesday practice", "r-sub")}
-                ${row("· on Thursday", "thu", "Came 20+ min to Thursday Q&A", "r-sub")}
+                ${row("· on Thursday", "thu", "Came 20+ min to Thursday Inner Circle", "r-sub")}
               </tbody>
             </table>
           </div>` : ""}
@@ -4965,7 +4941,7 @@
     }
     const SESS_STATE_DOT = { Synced: "var(--green)", Upcoming: "var(--text-disabled)", "No session": "var(--border-strong)", "Awaiting data": "var(--amber)", "Sync failed": "var(--red)" };
     const SESS_STATES = ["Synced", "Upcoming", "No session", "Awaiting data", "Sync failed"];
-    const SESS_TYPES = ["Sunday Learning", "Tuesday Practice", "Thursday Q&A"];
+    const SESS_TYPES = ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"];
     const hostOf = (boot, s) => s.hostEmail || accountLabel(boot, s.zoomAccount);
 
     function renderSessions(el, ctx) {
@@ -4984,7 +4960,7 @@
             <div class="empty-icon">${iconSvg("calendar", 22)}</div>
             <div>
               <h2 style="margin:0 0 6px 0;font-size:16px;">No Zoom meetings linked to this batch yet</h2>
-              <p style="margin:0;color:var(--text-muted);">Once the Sunday learning and Tue/Thu practice links are added, every session appears here.</p>
+              <p style="margin:0;color:var(--text-muted);">Once the Sunday hackathon and Thursday Inner Circle links are added, every session appears here.</p>
             </div>
             <button class="btn btn-primary" onclick="navigate('#/settings')">Link meetings in Settings</button>
           </div>`;
@@ -5072,16 +5048,16 @@
           const ps = all.filter(s => s.phase === phase && (f.host === "All" || s.host === f.host));
           if (!ps.length) continue;
           const weeks = [...new Set(ps.map(s => s.week))].sort((x, y) => x - y);
-          const first = ps.find(s => s.type === "Sunday Learning") || ps[0];
+          const first = ps.find(s => s.type === "Sunday Hackathon") || ps[0];
           const p1 = phase === "Phase 1";
           html += `
             <section class="card">
               <div class="sess-phase-head">
                 <div>
-                  <h2 class="card-title">${p1 ? "Straight Flute · weeks 1–7" : "Side Flute · weeks 8–14"}
+                  <h2 class="card-title">${p1 ? `Gold Hackathon · weeks 1–${PROGRAM_WEEKS}` : "Phase 2"}
                     <span class="badge ${p1 ? "badge-teal" : "badge-blue"}" style="margin-left:6px;">${p1 ? "started in this batch" : "started one batch earlier"}</span>
                   </h2>
-                  <p class="card-subtitle">Sunday ${esc(timeOrTbc(first.scheduledTime || first.startTime))} · big number = paid learners attending ${esc(rules.attendedMinMinutes)}+ min · % of this flute's paid learners</p>
+                  <p class="card-subtitle">Sunday ${esc(timeOrTbc(first.scheduledTime || first.startTime))} · big number = paid learners attending ${esc(rules.attendedMinMinutes)}+ min · % of this batch's paid learners</p>
                 </div>
                 <span class="sess-host">${iconSvg("video", 13)} ${esc([...new Set(ps.map(s => s.host))].join(", "))}</span>
               </div>
@@ -5091,8 +5067,8 @@
                   <tbody>
                     ${weeks.map((w, wi) => {
                       const row = ps.filter(s => s.week === w);
-                      const sun = row.find(s => s.type === "Sunday Learning") || row[0];
-                      const nextSun = (ps.find(s => s.week === weeks[wi + 1] && s.type === "Sunday Learning") || {}).date;
+                      const sun = row.find(s => s.type === "Sunday Hackathon") || row[0];
+                      const nextSun = (ps.find(s => s.week === weeks[wi + 1] && s.type === "Sunday Hackathon") || {}).date;
                       const breaksAfter = breakSundays.filter(b => b > sun.date && (!nextSun || b < nextSun));
                       return `<tr><td><div class="sess-wk">W${esc(sun.weekLabel)}<small>${esc(fmtDate(sun.date))}</small></div></td>${types.map(t => cell(row.find(s => s.type === t))).join("")}</tr>`
                         + breaksAfter.map(b => `<tr><td><div class="sess-wk" style="color:var(--text-muted);">Break<small>${esc(fmtDate(b))}</small></div></td><td colspan="${types.length}" class="sess-cell" style="height:auto;text-align:center;color:var(--text-muted);font-size:12.5px;">Break week · no classes counted (a session held this week counts as a make-up for the week before)</td></tr>`).join("");
@@ -5103,13 +5079,13 @@
               <div class="sess-weeks" role="list" aria-label="Weeks">
                 ${weeks.map(w => {
                   const row = ps.filter(s => s.week === w);
-                  const sun = row.find(s => s.type === "Sunday Learning") || row[0];
+                  const sun = row.find(s => s.type === "Sunday Hackathon") || row[0];
                   return `
                     <div class="sw-card" role="listitem">
                       <div class="sw-head"><b>Week ${esc(sun.weekLabel)}</b><span>${esc(fmtDate(sun.date))}</span></div>
                       ${types.map(t => {
                         const x = row.find(s => s.type === t);
-                        const short = { "Sunday Learning": "Sunday", "Tuesday Practice": "Tuesday", "Thursday Q&A": "Thursday" }[t] || t;
+                        const short = { "Sunday Hackathon": "Sunday", "Tuesday Practice": "Tuesday", "Thursday Inner Circle": "Thursday" }[t] || t;
                         if (!x) return `<div class="sw-row"><span>${esc(short)}</span><span class="muted">–</span></div>`;
                         if (x.view !== "Synced") return `<div class="sw-row"><span>${esc(short)}</span><span class="muted">${esc(x.view)}</span></div>`;
                         const n = x.paidAttended ?? x.attended;
@@ -5130,7 +5106,7 @@
                 <tr>
                   <th class="sortable" ${sortAttr("date")} onclick="sortSessions('date')">Date</th>
                   <th>Session</th>
-                  <th>Flute</th>
+                  <th>Batch group</th>
                   <th>Zoom account</th>
                   <th>Status</th>
                   <th class="num sortable" ${sortAttr("registered")} onclick="sortSessions('registered')">Registered</th>
@@ -5423,8 +5399,8 @@
             ${sel("status", "Status", [["all", "All"], ["paid", "Paid"], ["refunded", "Refunded"]])}
             ${sel("region", "Region", [["all", "All"], ["India", "India"], ["Overseas", "Overseas"], ["Unknown", "Not known"]])}
             ${plainSel(`In ${bInfo.shortName || "this"} batch`, inBatchVal, "setCustInBatch(this.value)", [["any", "Anyone"], ["yes", "In this batch"], ["no", "Not in this batch"]])}
-            ${plainSel("Flute (this batch)", fluteVal, "setCustFlute(this.value)", [["any", "Both"], ["Phase 1", "Straight Flute"], ["Phase 2", "Side Flute"]])}
-            ${sel("type", "New or repeat", [["all", "All"], ["New", "New"], ["Repeat", "Repeat (came to an earlier Straight)"]])}
+            ${plainSel("Group (this batch)", fluteVal, "setCustFlute(this.value)", [["any", "Both"], ["Phase 1", "Gold Hackathon"], ["Phase 2", "Phase 2"]])}
+            ${sel("type", "New or repeat", [["all", "All"], ["New", "New"], ["Repeat", "Repeat (came to an earlier batch)"]])}
             ${sel("called", "Calls", [["all", "All"], ["yes", "Called"], ["no", "Never called"]])}
             <label class="cf"><span>Paid from</span><input type="date" class="input-control" value="${esc(c.paidFrom)}" onchange="setCust('paidFrom', this.value)" /></label>
             <label class="cf"><span>Paid to</span><input type="date" class="input-control" value="${esc(c.paidTo)}" onchange="setCust('paidTo', this.value)" /></label>
@@ -5520,8 +5496,8 @@
           </div>
           <dl class="bc-stats">
             <div><dt>Paid learners</dt><dd>${fmtNum(paidRows.length)}</dd></div>
-            <div><dt>Straight Flute</dt><dd>${fmtNum(paidP1)}</dd></div>
-            <div><dt>Side Flute</dt><dd>${fmtNum(paidP2)}</dd></div>
+            <div><dt>Gold Hackathon</dt><dd>${fmtNum(paidP1)}</dd></div>
+            <div><dt>Phase 2</dt><dd>${fmtNum(paidP2)}</dd></div>
             <div><dt>Refunded (not counted)</dt><dd>${fmtNum(refundedN)}</dd></div>
             <div><dt>Zoom meetings linked</dt><dd>${fmtNum(bInfo.meetingsConfigured || 0)}</dd></div>
           </dl>
@@ -5530,7 +5506,7 @@
       const learnersPg = pageOf(filtered, state.learnersLimit, LEARNER_PAGE);
       const shown = learnersPg.rows;
       const sortAttr = k => (f.sortKey === k ? `aria-sort="${f.sortDir === "asc" ? "ascending" : "descending"}"` : "");
-      const stripHead = state.phase === "Phase 1" ? "W1–W7" : state.phase === "Phase 2" ? "W8–W14" : "Weeks (P1 W1–7 · P2 W8–14)";
+      const stripHead = `W1–W${PROGRAM_WEEKS}`;
 
       let html = batchCard + `
         <div class="toolbar">
@@ -5583,7 +5559,7 @@
                   <th style="width:36px;"><input type="checkbox" aria-label="Select all ${fmtNum(filtered.length)} filtered rows" ${selectedRows.length === filtered.length ? "checked" : ""} onchange="toggleAllLearners(this.checked)" /></th>
                   <th class="sortable" ${sortAttr("name")} onclick="sortLearners('name')">Learner</th>
                   <th>Phone &amp; Region</th>
-                  <th>Flute</th>
+                  <th>Batch group</th>
                   <th>Status</th>
                   <th class="num sortable" ${sortAttr("weeksAttended")} onclick="sortLearners('weeksAttended')">Weeks</th>
                   <th>${esc(stripHead)}</th>
@@ -5718,7 +5694,7 @@
                 <span class="badge ${l.phase === "Phase 2" ? "badge-blue" : "badge-teal"}">${esc(fluteLabel(l.phase))}</span>
                 ${l.heldWeeks ? `<b>Week ${fmtNum(l.heldWeeks + (l.phase === "Phase 2" ? 7 : 0))} of 14</b>` : ""}
                 <span>${l.phase === "Phase 2" ? "Started one batch earlier" : shownBatch ? `Started ${esc(fmtDate(shownBatch.startDate))}` : ""}</span>
-                ${l.type === "Repeat" ? `<span class="tag-soft" title="Came to an earlier batch's Straight Flute">Repeat${l.repeatOf ? ` · first came ${esc(fmtDate(l.repeatOf))}` : ""}</span>` : l.phase === "Phase 1" ? `<span class="tag-soft">New</span>` : ""}
+                ${l.type === "Repeat" ? `<span class="tag-soft" title="Came to an earlier batch's Gold Hackathon">Repeat${l.repeatOf ? ` · first came ${esc(fmtDate(l.repeatOf))}` : ""}</span>` : l.phase === "Phase 1" ? `<span class="tag-soft">New</span>` : ""}
                 ${l.callGroup ? `<span class="tag-soft" title="${esc(l.callWhy || "")}">On call list ${esc(callListMeta(l.callGroup).n)}: ${esc(callListMeta(l.callGroup).short)}</span>` : ""}
               </div>` : ""}
               <div style="font-size:13px;color:var(--text-secondary);display:flex;gap:12px;flex-wrap:wrap;">
@@ -5753,7 +5729,7 @@
           <div class="card-header">
             <div>
               <h3 class="card-title">Week-by-Week Attendance Grid (Minutes)</h3>
-              <p class="card-subtitle">Sunday Learning · Tuesday Practice · Thursday Q&amp;A${l.phase && l.phase !== "—" ? ` · ${esc(fluteLabel(l.phase))}` : ""}</p>
+              <p class="card-subtitle">Sunday Hackathon · Thursday Inner Circle${l.phase && l.phase !== "—" ? ` · ${esc(fluteLabel(l.phase))}` : ""}</p>
             </div>
           </div>
           ${weeks.length ? `
@@ -5766,7 +5742,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  ${["sun", "tue", "thu"].map((k, idx) => `
+                  ${["sun", "thu"].map((k, idx) => `
                     <tr>
                       <td><strong>${SESSION_TYPES[idx]}</strong></td>
                       ${weeks.map(w => {
@@ -5918,7 +5894,7 @@
       const meta = callListMeta(l.leadGroup);
       const why = l.followUpDue
         ? `Follow-up due ${l.followUpDue === lists.today ? "today" : esc(fmtDate(l.followUpDue))}.${last && last.note ? ` Last time: "${esc(last.note)}"` : ""}`
-        : `${esc(l.callWhy || "")}${l.practiceSinceLastSunday ? " Still came to a Tue/Thu practice." : ""}`;
+        : `${esc(l.callWhy || "")}${l.practiceSinceLastSunday ? " Still came to a Thursday Inner Circle." : ""}`;
       const openWith = l.followUpDue ? "Say who you are, remind them they asked for a call back today, then ask if now is a good time."
         : l.practiceSinceLastSunday ? "Say who you are, thank them for coming to practice, then ask what is keeping them from Sundays."
         : meta.open;
@@ -6029,7 +6005,7 @@
         return;
       }
       const pick = arr => (arr || []).filter(matchesPhaseRegion);
-      const typesText = arr => (arr && arr.length ? arr.join(" / ") : "Sunday Learning");
+      const typesText = arr => (arr && arr.length ? arr.join(" / ") : "Sunday Hackathon");
 
       const diamondAll = pick(lists.diamondShowcase);
       // The 7 call lists (review 1 Dec), each learner on one list only, in calling order
@@ -6037,7 +6013,7 @@
         id: m.key, label: `${m.n}. ${m.label}`, rows: callListRows(lists, m.key).filter(matchesPhaseRegion), callList: true,
         how: m.key === "steady" ? [`Regular: ${rules.regularStreakWeeks}+ Sundays in a row with ${rules.regularMinMinutes}+ min`, "Still coming", "The next-level pipeline"] : m.how,
         why: `When: ${m.when}. What the call must find out: ${m.ask}`,
-        ruleText: `"Came" in a week = ${rules.attendedMinMinutes}+ minutes in any session that week (Sunday, Tuesday or Thursday). Only synced sessions count: a session with no Zoom report is never a miss. Each person is on one list only; finish-line risk wins, then the order 1 to 7. Refunded and do-not-contact are never on these lists. Inside a list, people who came to a Tue/Thu practice since their last Sunday are first.`
+        ruleText: `"Came" in a week = ${rules.attendedMinMinutes}+ minutes in any session that week (Sunday hackathon or Thursday Inner Circle). Only synced sessions count: a session with no Zoom report is never a miss. Each person is on one list only; finish-line risk wins, then the order 1 to 7. Refunded and do-not-contact are never on these lists. Inside a list, people who came to a Thursday Inner Circle since their last Sunday are first.`
       }));
       const tabs = [
         ...callTabs,
@@ -6177,7 +6153,7 @@
             <b>${q ? "Nothing matches that search" : `Nothing in ${esc(shortLabel[activeTab.id] || activeTab.label)}`}</b>
             <span>${q ? "Try a shorter search."
               : !(batchById(boot, state.batchId) || {}).hasData && activeTab.id !== "dnc" && !activeTab.crossBatch ? "This batch hasn't had a synced session yet. Lists fill in after the first Sunday's Zoom report is synced; the call list needs at least two Sundays."
-              : "Learners show up here when they match this list (with the current flute and region filters)."}</span>
+              : "Learners show up here when they match this list (with the current batch and region filters)."}</span>
           </div>
         `;
       } else if (activeTab.zoomRows) {
@@ -6189,7 +6165,7 @@
                   <th>Zoom Display Name</th>
                   <th>Zoom Email</th>
                   <th>Phone</th>
-                  <th>Flute</th>
+                  <th>Batch group</th>
                   <th class="num">Sessions Attended</th>
                   <th class="num">Total Minutes</th>
                   <th>Last Seen</th>
@@ -6224,7 +6200,7 @@
                   <th class="col-mid">Email</th>
                   <th class="col-lo">Country</th>
                   ${activeTab.crossBatch ? "<th>Batch</th>" : ""}
-                  <th class="pv-hide">Flute</th>
+                  <th class="pv-hide">Batch group</th>
                   <th class="pv-hide">Status</th>
                   <th class="num" title="0–100, like a credit score for attendance: 90+ solid, 50–89 okay, under 50 slipping. Up to 70 for attending the counted sessions, up to 30 for staying the regular-learner minutes">Regularity (0–100)</th>
                   <th class="num col-lo">Total Min</th>
@@ -6240,7 +6216,7 @@
                   const admin = isAdmin();
                   return `
                     <tr class="clickable-row ${pvRow && Number(pvRow.id) === Number(l.id) ? "cur" : ""}" onclick="setListsPreview(${Number(l.id)})">
-                      <td class="name-cell" title="${esc(l.name)}">${admin ? `<a class="nm" href="#/learner/${Number(l.id)}" onclick="event.stopPropagation()">${esc(l.name)}</a>` : esc(l.name)}${l.practiceSinceLastSunday && activeTab.callList ? `<span class="tag-soft" title="Attended a Tue/Thu practice after their last Sunday">came to practice</span>` : ""}${l.type === "Repeat" ? `<span class="tag-soft" title="Came to the Straight Flute of an earlier batch${l.repeatOf ? ` (${esc(fmtDate(l.repeatOf))})` : ""}">repeat</span>` : ""}${activeTab.callList && l.callWhy ? `<div class="sub-cell">${esc(l.callWhy)}</div>` : ""}</td>
+                      <td class="name-cell" title="${esc(l.name)}">${admin ? `<a class="nm" href="#/learner/${Number(l.id)}" onclick="event.stopPropagation()">${esc(l.name)}</a>` : esc(l.name)}${l.practiceSinceLastSunday && activeTab.callList ? `<span class="tag-soft" title="Attended a Tue/Thu practice after their last Sunday">came to practice</span>` : ""}${l.type === "Repeat" ? `<span class="tag-soft" title="Came to the Gold Hackathon of an earlier batch${l.repeatOf ? ` (${esc(fmtDate(l.repeatOf))})` : ""}">repeat</span>` : ""}${activeTab.callList && l.callWhy ? `<div class="sub-cell">${esc(l.callWhy)}</div>` : ""}</td>
                       <td class="tabular pv-hide-sm" style="white-space:nowrap;">${esc(l.phone || "–")}</td>
                       <td class="email-cell col-mid">${esc(l.email || "–")}</td>
                       <td class="col-lo">${esc(l.country || "–")}</td>
@@ -6379,7 +6355,7 @@
       const sameBatch = !l.batchId || Number(l.batchId) === Number(state.batchId);
       const off = l.phase === "Phase 2" ? 7 : 0;
       const weeks = (l.weeks || []).slice(0, 7);
-      const rows = [["sun", "Sunday"], ["tue", "Tuesday"], ["thu", "Thursday"]];
+      const rows = [["sun", "Sunday"], ["thu", "Thursday"]];
       const cell = (w, k) => {
         const m = Number(w[k]) || 0;
         const wasHeld = held && sameBatch ? held[k].includes(w.week) : (k === "sun" ? !["upcoming", "nosunday"].includes(w.status) : m > 0);
@@ -7577,7 +7553,7 @@
             <div class="chat-body" id="chat-body">
               ${!chat.msgs.length ? `
                 <div class="chat-hello">
-                  <img src="${MASCOT.idle}" alt="The FWAI Assistant, a wooden robot playing a bansuri on a swing" loading="lazy" />
+                  <img src="${MASCOT.idle}" alt="The FWAI Assistant" loading="lazy" />
                   <h3>Ask me anything about FG</h3>
                   <p>Hi${firstName}! Numbers, a learner, or how to use a page. Every number comes from the live data.</p>
                   <div class="chat-sugg">${chatSuggestions().map(q => `<button class="chip" data-q="${esc(q)}" onclick="chatAsk(this.dataset.q)">${esc(q)}</button>`).join("")}</div>
@@ -7657,7 +7633,7 @@
         if (state.soonSlug !== param) { const hit = findSoon(param); if (hit) state.navOpen.add(hit.group.id); }
         state.soonSlug = param;
       }
-      // Customers covers both flutes: park the Hackathon flute while there, and bring it back on return.
+      // Customers covers both phases: park the Hackathon flute while there, and bring it back on return.
       // (The learner page doesn't use it, so opening a learner from a list keeps the choice.)
       if (screen === "learners" && state.phase !== "All") { state.parkedPhase = state.phase; state.phase = "All"; }
       else if (screen !== "learners" && screen !== "learner" && state.parkedPhase) { state.phase = state.parkedPhase; state.parkedPhase = null; }
@@ -7780,7 +7756,7 @@
         render();
       },
       changePhase(p) { state.phase = p; state.learnersLimit = LEARNER_PAGE; state.listsLimit = LIST_PAGE; render(); },
-      // Menu: Combined / Straight Flute / Side Flute. Stay on the same Hackathon tab; from elsewhere go to Overview.
+      // Menu: Combined / Gold Hackathon / Phase 2. Stay on the same Hackathon tab; from elsewhere go to Overview.
       setCustScope(v) { state.custScope = v === "batch" ? "batch" : "all"; render(); },
       setCust(field, val) { state.cust[field] = val; state.cust.offset = 0; render(); },
       // Two separate questions, one server filter: a flute means "in this batch, in that flute"

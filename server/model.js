@@ -4,14 +4,14 @@ import { istDate, istTime, istInstant, weekday, addDays, daysBetween, fmtShortDa
 import { buildLearnerIndex, resolveIdentity, normEmail, phoneKey, regionFor, normName, fullNameKey } from "./match.js";
 
 export const SLOTS = {
-  learning_p1: { phase: "Phase 1", kind: "learning", label: "Learning Session (Straight Flute · weeks 1–7)" },
-  learning_p2: { phase: "Phase 2", kind: "learning", label: "Learning Session (Side Flute · weeks 8–14)" },
-  practice_p1: { phase: "Phase 1", kind: "practice", label: "Practice & Q&A (Straight Flute · Tue + Thu)" },
-  practice_p2: { phase: "Phase 2", kind: "practice", label: "Practice & Q&A (Side Flute · Tue + Thu)" }
+  learning_p1: { phase: "Phase 1", kind: "learning", label: "Sunday Hackathon (Gold Hackathon · weeks 1–6)" },
+  learning_p2: { phase: "Phase 2", kind: "learning", label: "Sunday Hackathon (Phase 2 · not used)" },
+  practice_p1: { phase: "Phase 1", kind: "practice", label: "Thursday Inner Circle (Gold Hackathon)" },
+  practice_p2: { phase: "Phase 2", kind: "practice", label: "Thursday Inner Circle (Phase 2 · not used)" }
 };
 export const PHASES = ["Phase 1", "Phase 2"];
-// One vocabulary on every screen (review 1 Dec): Phase 1 is shown as Straight Flute, Phase 2 as Side Flute
-export const FLUTE_NAME = { "Phase 1": "Straight Flute", "Phase 2": "Side Flute" };
+// One vocabulary on every screen (review 1 Dec): Phase 1 is shown as Gold Hackathon, Phase 2 as Phase 2
+export const FLUTE_NAME = { "Phase 1": "Gold Hackathon", "Phase 2": "Phase 2" };
 
 /**
  * The call lists, in calling order (review 1 Dec, "Who to call and why"). Each learner is on one list only.
@@ -27,11 +27,20 @@ export const CALL_LISTS = [
   { key: "paid_after_start", label: "Paid late: move to next batch", when: "Move to the next batch", ask: "Offer to join the next batch from week 1. They are not counted against retention." },
   { key: "steady", label: "Coming every week", when: "Not a rescue call: Showcase and next level", ask: "Share the Diamond Showcase invite, ask what they want next, and offer the next level." }
 ];
-export const SESSION_TYPES = ["Sunday Learning", "Tuesday Practice", "Thursday Q&A"];
-export const WEEKS = 7;
+export const SESSION_TYPES = ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"];
+// Gold Hackathon: 6 weeks, Sunday hackathon + Thursday Inner Circle call. The test suite runs the
+// original 7-week Sun/Tue/Thu shape (test/engine-shape.env) so every engine check still applies.
+export const WEEKS = Number(process.env.PROGRAM_WEEKS) || 6;
+// Days after Sunday the practice / Inner Circle meeting runs on (4 = Thursday)
+export const PRACTICE_OFFSETS = String(process.env.PRACTICE_DAYS || "4").split(",").map(Number);
 // Freedom with AI' own Zoom logins (host / co-host) — never counted as attendees
-export const STAFF_EMAIL_DOMAINS = ["freedomwithai.com"];
-export const isStaffEmail = email => STAFF_EMAIL_DOMAINS.some(d => String(email || "").trim().toLowerCase().endsWith("@" + d));
+export const STAFF_EMAIL_DOMAINS = ["freedomwithai.com", "igaccelerators.com"];
+// The Zoom account's own host logins that aren't on a company domain
+export const STAFF_EMAILS = ["aavinash97@gmail.com"];
+export const isStaffEmail = email => {
+  const e = String(email || "").trim().toLowerCase();
+  return STAFF_EMAILS.includes(e) || STAFF_EMAIL_DOMAINS.some(d => e.endsWith("@" + d));
+};
 const REGIONS = ["All", "India", "Overseas"];
 
 export const DEFAULT_RULES = {
@@ -47,18 +56,18 @@ export const DEFAULT_RULES = {
   alertDipPct: 15, // Sunday attendance drop vs the previous Sunday
   alertStaleDays: 1, // days after a session before "no Zoom data yet" fires
   alertUnmatchedMin: 1, // unmatched Zoom participants before the review alert fires
-  attendedSessionTypes: ["Sunday Learning", "Tuesday Practice", "Thursday Q&A"],
-  regularSessionTypes: ["Sunday Learning"],
-  missedTwiceSessionTypes: ["Sunday Learning"]
+  attendedSessionTypes: PRACTICE_OFFSETS.includes(2) ? ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"] : ["Sunday Hackathon", "Thursday Inner Circle"],
+  regularSessionTypes: ["Sunday Hackathon"],
+  missedTwiceSessionTypes: ["Sunday Hackathon"]
 };
 
 /** Session type from the meeting slot and the IST weekday it ran on. */
 export function sessionType(slot, dateStr) {
   const kind = SLOTS[slot]?.kind;
   const wd = weekday(dateStr);
-  if (kind === "learning") return wd === 0 ? "Sunday Learning" : "Extra Learning";
+  if (kind === "learning") return wd === 0 ? "Sunday Hackathon" : "Extra Learning";
   if (wd === 2) return "Tuesday Practice";
-  if (wd === 4) return "Thursday Q&A";
+  if (wd === 4) return "Thursday Inner Circle";
   return "Extra Practice";
 }
 
@@ -67,7 +76,7 @@ export function weekOf(batchStart, dateStr) {
 }
 
 /**
- * A batch's teaching calendar: 7 teaching Sundays from the start, skipping break Sundays (e.g. Diwali).
+ * A batch's teaching calendar: 6 teaching Sundays from the start, skipping break Sundays (e.g. Diwali).
  * lastDay is the Saturday after the 7th teaching Sunday, so the window stretches by one week per break.
  */
 export function batchCalendar(batch) {
@@ -109,7 +118,7 @@ export function unionIntervals(intervals) {
 /**
  * Which call list a learner row belongs to (one only), or null = coming fine, nothing to call about.
  * "Missed" and "came" are per week, any session (Sunday, Tuesday or Thursday, 20+ min).
- * sideWeekNow = the Side Flute week that ran last (1–7); 5+ is journey week 12–14, the finish line.
+ * sideWeekNow = the Phase 2 week that ran last (1–7); 5+ is journey week 12–14, the finish line.
  */
 export function callGroupFor(r, { sideWeekNow = 0 } = {}) {
   const missedNow = r.attendedLastWeek === false;
@@ -127,9 +136,9 @@ export function callGroupFor(r, { sideWeekNow = 0 } = {}) {
 /** Came that week = 20+ min (the rule) in any counted session type (Sunday, Tuesday or Thursday by default). */
 export function weekCame(wk, rules) {
   return !!wk && !["upcoming", "none"].includes(wk.status) && (
-    (rules.attendedSessionTypes.includes("Sunday Learning") && wk.sun >= rules.attendedMinMinutes) ||
+    (rules.attendedSessionTypes.includes("Sunday Hackathon") && wk.sun >= rules.attendedMinMinutes) ||
     (rules.attendedSessionTypes.includes("Tuesday Practice") && wk.tue >= rules.attendedMinMinutes) ||
-    (rules.attendedSessionTypes.includes("Thursday Q&A") && wk.thu >= rules.attendedMinMinutes));
+    (rules.attendedSessionTypes.includes("Thursday Inner Circle") && wk.thu >= rules.attendedMinMinutes));
 }
 
 const minutesBetween = (a, b) => (new Date(b) - new Date(a)) / 60_000;
@@ -158,8 +167,8 @@ const mostCommon = arr => {
  * @param {object} input.rules
  * @param {string} input.today  IST date
  * @param {Set<string>} [input.nextBatchPhase1People]  personKeys seen in the next batch's Phase 1
- * @param {Set<string>|null} [input.prevBatchPhase1People]  personKeys in the previous batch's Straight Flute (Phase 1)
- *   group. Side Flute (Phase 2) is that group continuing, so only they count in Phase 2; anyone else at the Side
+ * @param {Set<string>|null} [input.prevBatchPhase1People]  personKeys in the previous batch's Gold Hackathon (Phase 1)
+ *   group. Phase 2 (Phase 2) is that group continuing, so only they count in Phase 2; anyone else at the Side
  *   sessions goes to `sideUnmatched`. An empty Set = no previous batch in the CRM, nobody can be matched.
  *   Omitted/null = don't check (unit tests of one batch on its own).
  * @param {Map<string,string>} [input.syncErrors]  zoomAccount -> error message
@@ -169,7 +178,7 @@ export function buildBatchModel(input) {
   const rules = { ...DEFAULT_RULES, ...(input.rules || {}) };
   const nextP1 = input.nextBatchPhase1People || new Set();
   const prevP1 = input.prevBatchPhase1People ?? null;
-  // learnerId -> start date of the latest earlier batch where they came to Straight Flute (a repeat student)
+  // learnerId -> start date of the latest earlier batch where they came to Gold Hackathon (a repeat student)
   const earlierStraight = input.earlierStraightCame || new Map();
   const index = buildLearnerIndex(learners);
   const meetingById = new Map(meetings.map(m => [m.id, m]));
@@ -246,7 +255,7 @@ export function buildBatchModel(input) {
   const heldKey = new Set([...sessions.values()].map(s => `${s.slot}|${s.week}|${s.type}`));
   for (const m of meetings) {
     for (let w = 1; w <= WEEKS; w++) {
-      const offsets = SLOTS[m.slot].kind === "learning" ? [0] : [2, 4];
+      const offsets = SLOTS[m.slot].kind === "learning" ? [0] : PRACTICE_OFFSETS;
       for (const off of offsets) {
         const date = addDays(cal.sundays[w - 1], off);
         const id = sessionIdFor(m.slot, date);
@@ -456,7 +465,7 @@ export function buildBatchModel(input) {
   const heldByPhase = { "Phase 1": [], "Phase 2": [] };
   for (const s of sessionList) if (s.status === "Synced" && SESSION_TYPES.includes(s.type)) heldByPhase[s.phase].push(s);
 
-  // Each learner belongs to ONE phase: where they spent the most Sunday Learning minutes, then the most
+  // Each learner belongs to ONE phase: where they spent the most Sunday Hackathon minutes, then the most
   // minutes overall, then where they registered. Visits to the other phase's sessions don't make them a member there.
   const phaseMinutes = new Map(); // personKey -> { sun: {P1,P2}, all: {P1,P2}, last: {date, phase} }
   for (const [key, list] of personSessions) {
@@ -464,7 +473,7 @@ export function buildBatchModel(input) {
     const pm = { sun: { "Phase 1": 0, "Phase 2": 0 }, all: { "Phase 1": 0, "Phase 2": 0 }, last: null };
     for (const x of list) {
       pm.all[x.phase] += x.minutes;
-      if (x.type === "Sunday Learning") pm.sun[x.phase] += x.minutes;
+      if (x.type === "Sunday Hackathon") pm.sun[x.phase] += x.minutes;
       if (x.minutes > 0 && (!pm.last || x.date > pm.last.date)) pm.last = x;
     }
     phaseMinutes.set(key, pm);
@@ -486,8 +495,8 @@ export function buildBatchModel(input) {
       (reg.size === 1 ? [...reg][0] : null) ||
       (pm && pm.last ? pm.last.phase : "Phase 1"));
   }
-  // Side Flute = the previous batch's Straight Flute group continuing. Someone at the Side sessions who wasn't in
-  // that group can't be matched to a cohort: keep them out of both flutes and list them, never guess.
+  // Phase 2 = the previous batch's Gold Hackathon group continuing. Someone at the Side sessions who wasn't in
+  // that group can't be matched to a cohort: keep them out of both phases and list them, never guess.
   const sideUnmatched = [];
   if (prevP1) for (const [key, phase] of memberPhase) {
     if (phase !== "Phase 2") continue;
@@ -500,7 +509,7 @@ export function buildBatchModel(input) {
       id: learner.id, name: learner.name, email: learner.email || "", phone: learner.phone || "",
       paymentDate: learner.paymentDate || "", refunded: learner.status === "refunded",
       sideMinutes: pm ? pm.all["Phase 2"] : 0, straightMinutes: pm ? pm.all["Phase 1"] : 0,
-      // An older Straight Flute group they came to (e.g. 5 Jul), so the team can see where they came from
+      // An older Gold Hackathon group they came to (e.g. 5 Jul), so the team can see where they came from
       earlierStraight: earlierStraight.get(learner.id) || null
     });
   }
@@ -512,7 +521,7 @@ export function buildBatchModel(input) {
   const learnerRows = [];
   for (const phase of PHASES) {
     const held = heldByPhase[phase];
-    const weekHeld = w => held.some(s => s.week === w && s.type === "Sunday Learning");
+    const weekHeld = w => held.some(s => s.week === w && s.type === "Sunday Hackathon");
     for (const personKey of rosters[phase]) {
       const learner = index.byId.get(people.get(personKey)?.learnerId ?? Number(personKey.split(":")[1]));
       if (!learner) continue;
@@ -523,15 +532,15 @@ export function buildBatchModel(input) {
       for (let w = 1; w <= WEEKS; w++) {
         const anyHeld = held.some(s => s.week === w);
         if (!anyHeld) { weeks.push({ week: w, label: phase === "Phase 2" ? w + WEEKS : w, sun: null, tue: null, thu: null, status: "upcoming" }); continue; }
-        const sun = minutesIn(w, "Sunday Learning"), tue = minutesIn(w, "Tuesday Practice"), thu = minutesIn(w, "Thursday Q&A");
+        const sun = minutesIn(w, "Sunday Hackathon"), tue = minutesIn(w, "Tuesday Practice"), thu = minutesIn(w, "Thursday Inner Circle");
         const status = !weekHeld(w) ? "nosunday" : sun >= rules.attendedMinMinutes ? "attended" : sun > 0 ? "partial" : "missed";
         weeks.push({ week: w, label: phase === "Phase 2" ? w + WEEKS : w, sun, tue, thu, status });
       }
 
       const attendedWeek = wk => wk.status !== "upcoming" && (
-        (rules.attendedSessionTypes.includes("Sunday Learning") && wk.sun >= rules.attendedMinMinutes) ||
+        (rules.attendedSessionTypes.includes("Sunday Hackathon") && wk.sun >= rules.attendedMinMinutes) ||
         (rules.attendedSessionTypes.includes("Tuesday Practice") && wk.tue >= rules.attendedMinMinutes) ||
-        (rules.attendedSessionTypes.includes("Thursday Q&A") && wk.thu >= rules.attendedMinMinutes));
+        (rules.attendedSessionTypes.includes("Thursday Inner Circle") && wk.thu >= rules.attendedMinMinutes));
       const heldWeeks = weeks.filter(wk => wk.status !== "upcoming");
       const weeksAttended = heldWeeks.filter(attendedWeek).length;
       let currentStreak = 0;
@@ -559,7 +568,7 @@ export function buildBatchModel(input) {
       const joined = mine.filter(x => x.minutes > 0).sort((a, b) => a.date.localeCompare(b.date));
       const firstJoinedWeek = joined.length ? joined[0].week : null;
       const lastAttended = attendedSessions.length ? attendedSessions[attendedSessions.length - 1] : null;
-      const lastSunday = attendedSessions.filter(x => x.type === "Sunday Learning").pop();
+      const lastSunday = attendedSessions.filter(x => x.type === "Sunday Hackathon").pop();
       // Left a class in the latest week and didn't come back to it (review 2 Dec): their last leave is more than
       // dropOffMinutes before the class ended (leaving in the last minutes doesn't count). The latest such class.
       const latestWeek = heldWeeks.length ? heldWeeks[heldWeeks.length - 1].week : null;
@@ -576,7 +585,7 @@ export function buildBatchModel(input) {
         };
       }
       // Came to a Tue/Thu practice (20+ min) after their last attended Sunday
-      const practiceSinceLastSunday = attendedSessions.some(x => x.type !== "Sunday Learning" && (!lastSunday || x.date > lastSunday.date));
+      const practiceSinceLastSunday = attendedSessions.some(x => x.type !== "Sunday Hackathon" && (!lastSunday || x.date > lastSunday.date));
 
       const regHeld = regSeq.length;
       const regularityScore = regHeld
@@ -601,7 +610,7 @@ export function buildBatchModel(input) {
         batchId: batch.id, phase, status, doNotContact: isDnc(learner),
         paymentDate: learner.paymentDate || "", paymentPlatform: learner.platform || "TagMango",
         weeksAttended, heldWeeks: heldWeeks.length, currentStreak, missedWeeksRun, bestWeekStreak, attendedLastWeek, attendedWeekBefore,
-        // Repeat = came to an earlier batch's Straight Flute before (Straight only; Side is the same group continuing)
+        // Repeat = came to an earlier batch's Gold Hackathon before (Straight only; Side is the same group continuing)
         type: phase === "Phase 1" && earlierStraight.has(learner.id) ? "Repeat" : "New",
         repeatOf: phase === "Phase 1" ? earlierStraight.get(learner.id) || null : null,
         // Paid after the batch's first Sunday (Straight only): they belong in the next batch, not in this one's retention
@@ -644,16 +653,16 @@ export function buildBatchModel(input) {
       const seen = new Set();
       let minutesSum = 0, minutesN = 0, stayed = 0;
       for (let w = 1; w <= WEEKS; w++) {
-        const sun = held.find(s => s.week === w && s.type === "Sunday Learning");
+        const sun = held.find(s => s.week === w && s.type === "Sunday Hackathon");
         const typeRate = (type, slot) => {
           const s = held.find(x => x.week === w && x.type === type);
           if (!s) return null;
           const att = sessionDetail.get(s.id).participants.filter(p => inRegion(p) && paidP(p) && p.totalMinutes >= rules.attendedMinMinutes).length;
           return pct(att, cohort) ?? 0;
         };
-        rates.sunday.push(typeRate("Sunday Learning", learningSlot));
+        rates.sunday.push(typeRate("Sunday Hackathon", learningSlot));
         rates.tuesday.push(typeRate("Tuesday Practice", practiceSlot));
-        rates.thursday.push(typeRate("Thursday Q&A", practiceSlot));
+        rates.thursday.push(typeRate("Thursday Inner Circle", practiceSlot));
         if (!sun) { weekly.push(null); weeklyUnmatched.push(null); weeklyRetained.push(null); continue; }
         const everyone = sessionDetail.get(sun.id).participants.filter(inRegion);
         weeklyUnmatched.push(everyone.filter(p => p.learnerId == null && p.totalMinutes >= rules.attendedMinMinutes).length);
@@ -685,7 +694,7 @@ export function buildBatchModel(input) {
       const anyIdx = weeklyAny.map((v, i) => (v == null ? -1 : i)).filter(i => i >= 0);
       const anyWeek = anyIdx.length ? anyIdx[anyIdx.length - 1] + 1 : 0;
       phaseSummary[region][phase === "Phase 1" ? "p1" : "p2"] = {
-        label: phase === "Phase 1" ? "Straight Flute · weeks 1–7" : "Side Flute · weeks 8–14",
+        label: phase === "Phase 1" ? "Gold Hackathon · weeks 1–7" : "Phase 2 · weeks 8–14",
         flute: FLUTE_NAME[phase],
         // Week 1 of the stage is week 1 (Straight) or week 8 (Side) of the 14-week journey
         w1AnyAttended: w1Any.length,
@@ -875,9 +884,9 @@ export function dayLetters(wk, rules = DEFAULT_RULES) {
 export function buildJourney(cur, next, rules = DEFAULT_RULES) {
   const r = { ...DEFAULT_RULES, ...rules };
   const attended = wk => !!wk && wk.status !== "upcoming" && (
-    (r.attendedSessionTypes.includes("Sunday Learning") && wk.sun >= r.attendedMinMinutes) ||
+    (r.attendedSessionTypes.includes("Sunday Hackathon") && wk.sun >= r.attendedMinMinutes) ||
     (r.attendedSessionTypes.includes("Tuesday Practice") && wk.tue >= r.attendedMinMinutes) ||
-    (r.attendedSessionTypes.includes("Thursday Q&A") && wk.thu >= r.attendedMinMinutes));
+    (r.attendedSessionTypes.includes("Thursday Inner Circle") && wk.thu >= r.attendedMinMinutes));
   const p2 = new Map((next ? next.learners.filter(x => x.phase === "Phase 2") : []).map(x => [x.id, x]));
   const restarted = new Set((next ? next.learners.filter(x => x.phase === "Phase 1") : []).map(x => x.id));
   const nextStatus = next ? next.batch.status : "Not set up";
@@ -897,10 +906,10 @@ export function buildJourney(cur, next, rules = DEFAULT_RULES) {
     let stage;
     if (att[2 * WEEKS - 1]) stage = "Completed";
     else if (restarted.has(x.id) && !any(WEEKS, 2 * WEEKS)) stage = "Restarted next batch";
-    else if (any(WEEKS, 2 * WEEKS)) stage = phase2Done ? "Stopped in Side Flute" : "In Side Flute";
-    else if (!phase1Done) stage = "In Straight Flute";
+    else if (any(WEEKS, 2 * WEEKS)) stage = phase2Done ? "Stopped in Phase 2" : "In Phase 2";
+    else if (!phase1Done) stage = "In Gold Hackathon";
     else if (next && (nextStatus === "Active" || phase2Done)) stage = "Did not continue";
-    else stage = "Finished Straight Flute";
+    else stage = "Finished Gold Hackathon";
     return {
       id: x.id, name: x.name, email: x.email, phone: x.phone, region: x.region, doNotContact: x.doNotContact,
       startedW1, lateStart: !startedW1 && att.some(Boolean),
@@ -955,17 +964,17 @@ export function buildJourney(cur, next, rules = DEFAULT_RULES) {
 }
 
 /**
- * Side Flute view of a batch (30 Nov review): the people in Phase 2 of `cur`, with all 14 weeks —
- * weeks 1–7 from their Straight Flute (Phase 1) in the previous batch `prev`, weeks 8–14 from `cur`.
+ * Phase 2 view of a batch (30 Nov review): the people in Phase 2 of `cur`, with all 14 weeks —
+ * weeks 1–7 from their Gold Hackathon (Phase 1) in the previous batch `prev`, weeks 8–14 from `cur`.
  * Someone who wasn't in `prev`'s Phase 1 gets weeks 1–7 as "none" (not in that group), so the page
- * shows whether each Side Flute learner did the Straight weeks first.
+ * shows whether each Phase 2 learner did the Straight weeks first.
  */
 export function buildSideJourney(prev, cur, rules = DEFAULT_RULES) {
   const r = { ...DEFAULT_RULES, ...rules };
   const attended = wk => !!wk && !["upcoming", "none"].includes(wk.status) && (
-    (r.attendedSessionTypes.includes("Sunday Learning") && wk.sun >= r.attendedMinMinutes) ||
+    (r.attendedSessionTypes.includes("Sunday Hackathon") && wk.sun >= r.attendedMinMinutes) ||
     (r.attendedSessionTypes.includes("Tuesday Practice") && wk.tue >= r.attendedMinMinutes) ||
-    (r.attendedSessionTypes.includes("Thursday Q&A") && wk.thu >= r.attendedMinMinutes));
+    (r.attendedSessionTypes.includes("Thursday Inner Circle") && wk.thu >= r.attendedMinMinutes));
   const straight = new Map((prev ? prev.learners.filter(x => x.phase === "Phase 1") : []).map(x => [x.id, x]));
   const notInGroup = Array.from({ length: WEEKS }, (_, i) => ({ week: i + 1, sun: null, tue: null, thu: null, status: "none" }));
   const learners = cur.learners.filter(x => x.phase === "Phase 2" && x.status !== "refunded").map(x => {
@@ -983,7 +992,7 @@ export function buildSideJourney(prev, cur, rules = DEFAULT_RULES) {
       weeksAttended: att.filter(Boolean).length,
       weeksHeld: weeks.filter(w => !["upcoming", "none"].includes(w.status)).length,
       reachedW7: att[WEEKS - 1], joinedPhase2: att.slice(WEEKS).some(Boolean), reachedW14: att[2 * WEEKS - 1],
-      stage: didStraight ? "Came to Straight weeks" : s ? "Missed Straight weeks" : "New at Side Flute"
+      stage: didStraight ? "Came to Straight weeks" : s ? "Missed Straight weeks" : "New at Phase 2"
     };
   });
   const prevCal = prev ? batchCalendar({ startDate: prev.batch.startDate, breakWeeks: prev.batch.breakWeeks || [] }) : null;

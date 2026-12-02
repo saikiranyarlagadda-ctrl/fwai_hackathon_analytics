@@ -73,9 +73,9 @@ test("unionIntervals merges overlapping devices and rejoins", () => {
 });
 
 test("session types follow the slot and the IST weekday", () => {
-  assert.equal(sessionType("learning_p1", "2026-12-06"), "Sunday Learning");
+  assert.equal(sessionType("learning_p1", "2026-12-06"), "Sunday Hackathon");
   assert.equal(sessionType("practice_p1", "2026-12-08"), "Tuesday Practice");
-  assert.equal(sessionType("practice_p2", "2026-12-10"), "Thursday Q&A");
+  assert.equal(sessionType("practice_p2", "2026-12-10"), "Thursday Inner Circle");
   assert.equal(sessionType("practice_p2", "2026-12-09"), "Extra Practice");
 });
 
@@ -110,7 +110,7 @@ test("sessions: week labels, expected sessions, out-of-window instances ignored"
   assert.equal(future.status, "Upcoming");
   const thu = m.sessions.find(s => s.id === "1-practice_p1-2026-12-10");
   assert.equal(thu.status, "Awaiting data");
-  assert.equal(thu.type, "Thursday Q&A");
+  assert.equal(thu.type, "Thursday Inner Circle");
 });
 
 test("session metrics: union of devices, 20-minute rule, excluded host, registrants", () => {
@@ -238,7 +238,7 @@ test("late is measured from the scheduled class time; a host test-start doesn't 
   assert.equal(s.pctLate, 50);
 });
 
-test("a room left open after class doesn't stretch the session (Thursday Q&A 'ending' 15 hours later)", () => {
+test("a room left open after class doesn't stretch the session (Thursday Inner Circle 'ending' 15 hours later)", () => {
   // Thu 10 Dec Q&A: room opens 13:55Z, class done ~15:00Z, but Zoom says the meeting ended 05:45Z next day
   const inst = [{ uuid: "qa", batchMeetingId: 11, startTime: at("2026-12-10", "13:55"), endTime: at("2026-12-11", "05:45") }];
   const r = [
@@ -262,7 +262,7 @@ test("one Zoom link used for Sunday and Tue/Thu classes is flagged as shared; se
   const sharedMeetings = meetings.map(m => m.slot === "practice_p1" ? { ...m, meetingId: meetings.find(x => x.slot === "learning_p1").meetingId } : m);
   const m = build({ meetings: sharedMeetings });
   const tue = m.sessions.find(x => x.joined != null && x.type === "Tuesday Practice" && x.phase === "Phase 1");
-  assert.ok(tue.sharedLinkTypes.includes("Sunday Learning") && tue.sharedLinkTypes.includes("Tuesday Practice"));
+  assert.ok(tue.sharedLinkTypes.includes("Sunday Hackathon") && tue.sharedLinkTypes.includes("Tuesday Practice"));
   assert.deepEqual(m.sessionDetail.get(tue.id).sharedLinkTypes, tue.sharedLinkTypes);
 });
 
@@ -353,7 +353,7 @@ test("left the class early (review 2 Dec): left in the latest week and didn't re
   const m = build({ rows: [...rows, ...more], rules: { dropOffMinutes: 30 } });
   const byName = Object.fromEntries(m.learners.filter(r => r.phase === "Phase 1").map(r => [r.name, r]));
   const dev = byName["Dev Kumar"].leftClassEarly;
-  assert.deepEqual({ ...dev }, { type: "Sunday Learning", date: "2026-12-20", week: 3, startTime: "19:00", leftAt: "19:45", endsAt: "20:30", stayedMinutes: 45, minutesBeforeEnd: 45, timesLeft: 1 });
+  assert.deepEqual({ ...dev }, { type: "Sunday Hackathon", date: "2026-12-20", week: 3, startTime: "19:00", leftAt: "19:45", endsAt: "20:30", stayedMinutes: 45, minutesBeforeEnd: 45, timesLeft: 1 });
   assert.equal(byName["Chitra Nair"].leftClassEarly, null, "rejoined and stayed to the end");
   assert.equal(byName["Asha Rao"].leftClassEarly, null, "stayed to the end");
   assert.deepEqual(m.lists.leftEarly.map(r => r.name), ["Dev Kumar"]);

@@ -28,7 +28,7 @@ test("call lists: one list per learner, by the rules in the 1 Dec review", () =>
 });
 
 test("call lists (2 Dec): list 3 = dropped off from a class in the latest week; paid late and never came are decided first", () => {
-  const left = { type: "Sunday Learning", date: "2026-12-20", week: 3, leftAt: "19:45", minutesBeforeEnd: 45, stayedMinutes: 45 };
+  const left = { type: "Sunday Hackathon", date: "2026-12-20", week: 3, leftAt: "19:45", minutesBeforeEnd: 45, stayedMinutes: 45 };
   assert.equal(callGroupFor(row({ leftClassEarly: left })), "dropped_class", "a regular who left in the middle");
   assert.equal(callGroupFor(row({ leftClassEarly: left, attendedLastWeek: false, attendedWeekBefore: true })), "dropped_class", "left before 20 min: still dropped off");
   assert.equal(callGroupFor(row({ leftClassEarly: left, weeksAttended: 0, attendedLastWeek: false })), "never_started");

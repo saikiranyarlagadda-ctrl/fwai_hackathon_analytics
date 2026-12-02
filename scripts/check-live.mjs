@@ -61,7 +61,7 @@ for (const b of batches) {
     check(`${tag} ${k}: retained-from-week-1 never above week 1`, (s.weeklyRetainedFromW1 || []).filter(v => v != null).every(v => v <= (s.w1Attended || 0)));
   }
 
-  // Side Flute = the previous batch's Straight group continuing: same people, same week 8–14 numbers
+  // Phase 2 = the previous batch's Straight group continuing: same people, same week 8–14 numbers
   if (sj.cohort.prevBatchId) {
     const pj = await store.journey(sj.cohort.prevBatchId);
     for (let i = 7; i < 14; i++) if (sj.weeklyAttended[i] != null)
@@ -85,7 +85,7 @@ for (const b of batches) {
     check(`${tag} Name + email links: name 90%+ and email 80%+ the same`, ne.every(f => f.nameSimilarity >= 0.9 && f.similarity >= 0.8), `${ne.length} links`);
     console.log(`      ${tag} similar-email links: ${fl.length - ne.length}, name + email links: ${ne.length}`); }
 
-  // Straight Flute retention
+  // Gold Hackathon retention
   const rs = await retentionDetail(b.id, "straight");
   check(`${tag} Straight: 7 weeks`, rs.weeks.length === 7);
   check(`${tag} Straight: learners = journey learners`, rs.learners === j.learners.length, `${rs.learners} vs ${j.learners.length}`);
@@ -94,7 +94,7 @@ for (const b of batches) {
   check(`${tag} Straight: Sunday week 7 ≤ Sunday week 1`, j.funnel.sundayW7 <= j.funnel.sundayW1);
   if (p1) check(`${tag} Straight: Sunday week-1 count = Overview week 1`, !p1.w1Synced || j.funnel.sundayW1 === p1.w1Attended, `${j.funnel.sundayW1} vs ${p1.w1Attended}`);
 
-  // Side Flute
+  // Phase 2
   const paidP2 = m.learners.filter(l => l.phase === "Phase 2" && l.status !== "refunded").length;
   check(`${tag} Side: people = Phase 2 paid learners in this batch`, sj.learners.length === paidP2, `${sj.learners.length} vs ${paidP2}`);
   if (p2) check(`${tag} Side: people = Overview Phase 2 paid`, sj.learners.length === p2.paid, `${sj.learners.length} vs ${p2.paid}`);
@@ -104,7 +104,7 @@ for (const b of batches) {
   weekRules(`${tag} Side`, rd.weeks, sj.weeklyAttended);
   // Side weeks 8–14 recounted straight from the batch model rows
   const minMin = m.rules.attendedMinMinutes, types = m.rules.attendedSessionTypes;
-  const cameIn = w => !!w && w.status !== "upcoming" && ((types.includes("Sunday Learning") && w.sun >= minMin) || (types.includes("Tuesday Practice") && w.tue >= minMin) || (types.includes("Thursday Q&A") && w.thu >= minMin));
+  const cameIn = w => !!w && w.status !== "upcoming" && ((types.includes("Sunday Hackathon") && w.sun >= minMin) || (types.includes("Tuesday Practice") && w.tue >= minMin) || (types.includes("Thursday Inner Circle") && w.thu >= minMin));
   for (let i = 0; i < 7; i++) {
     if (sj.weeklyAttended[7 + i] == null) continue;
     const recount = m.learners.filter(l => l.phase === "Phase 2" && l.status !== "refunded" && cameIn(l.weeks[i])).length;

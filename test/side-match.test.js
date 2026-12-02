@@ -1,4 +1,4 @@
-// Side Flute (Phase 2) of a batch = the previous batch's Straight Flute (Phase 1) group continuing.
+// Phase 2 (Phase 2) of a batch = the previous batch's Gold Hackathon (Phase 1) group continuing.
 // Someone at the Side sessions who wasn't in that group can't be matched: they're listed apart, never counted in a flute.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -51,14 +51,14 @@ function models(prevCheck = true) {
 }
 const names = (rows, phase) => rows.filter(l => l.phase === phase).map(l => l.name).sort();
 
-test("side match: only the previous batch's Straight group counts in Side Flute", () => {
+test("side match: only the previous batch's Straight group counts in Phase 2", () => {
   const { b } = models();
   assert.deepEqual(names(b.learners, "Phase 2"), ["Continuing Chitra"]); // Sunil never came to B, so isn't in B at all
   assert.deepEqual(b.sideUnmatched.map(x => x.name).sort(), ["New Neha", "Old Omkar"]);
   assert.equal(b.sideChecked, true);
 });
 
-test("side match: Straight Flute is unchanged; unmatched people are in neither flute", () => {
+test("side match: Gold Hackathon is unchanged; unmatched people are in neither flute", () => {
   const { b } = models();
   assert.deepEqual(names(b.learners, "Phase 1"), ["Straight Sita"]);
   const ids = new Set(b.learners.map(l => l.id));
@@ -74,7 +74,7 @@ test("side match: unmatched rows carry real minutes and payment date", () => {
   assert.equal(omkar.paymentDate, "2026-05-01");
 });
 
-test("side match: Side Flute week numbers agree with the previous batch's own 14-week journey", () => {
+test("side match: Phase 2 week numbers agree with the previous batch's own 14-week journey", () => {
   const { a, b } = models();
   const side = buildSideJourney(a, b);
   const jr = buildJourney(a, b);

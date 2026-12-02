@@ -1,6 +1,6 @@
 // Pure week-overlap maths over journey learners (the `learners` array from buildJourney).
 // Each learner has weeks[] (14 entries): status "attended" | "partial" | "missed" | "upcoming".
-// Index 0..6 = Straight Flute / Phase 1 weeks 1–7, 7..13 = Side Flute / Phase 2 weeks 8–14.
+// Index 0..6 = Gold Hackathon / Phase 1 weeks 1–7, 7..13 = Phase 2 / Phase 2 weeks 8–14.
 // A week is "held" when at least one learner's entry for it is not "upcoming"; weeks that are not
 // held yet are ignored everywhere (they never count as a miss, and never make "all" impossible).
 // buildJourney already leaves refunded learners out; any row with status "refunded" is skipped here too.
@@ -16,7 +16,7 @@ const labelOf = (learners, i) => `W${learners.find(l => l.weeks[i]?.label != nul
 /** Indexes (in the given order) of the weeks that have been held. */
 export function heldIdxs(learners, weekIdxs) {
   const ls = live(learners);
-  // "none" = the person wasn't in that group (Side Flute weeks 1–7 for someone new), so it never makes a week "held"
+  // "none" = the person wasn't in that group (Phase 2 weeks 1–7 for someone new), so it never makes a week "held"
   return (weekIdxs || []).filter(i => ls.some(l => l.weeks[i] && !["upcoming", "none"].includes(l.weeks[i].status)));
 }
 

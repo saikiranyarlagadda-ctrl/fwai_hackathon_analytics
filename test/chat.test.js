@@ -49,7 +49,7 @@ function mockOpenAI(...steps) {
 const toolMsgs = req => req.body.messages.filter(m => m.role === "tool").map(m => JSON.parse(m.content));
 const ask = (content, cookie = admin) => call("POST", "/api/chat", { messages: [{ role: "user", content }] }, { asCookie: cookie });
 
-// ---- Seed: PREV batch (7 weeks ago, its group is now in Side Flute) and CUR batch (3 Sundays held)
+// ---- Seed: PREV batch (7 weeks ago, its group is now in Phase 2) and CUR batch (3 Sundays held)
 const today = todayIst();
 const lastSunday = addDays(today, -weekday(today));
 const CUR = addDays(lastSunday, -14);
@@ -135,7 +135,7 @@ test("retention-detail straight: weeks 1–7 of this batch's Phase 1 group, refu
   const d = r.json;
   assert.equal(d.batchId, ids.cur);
   assert.equal(d.flute, "straight");
-  assert.match(d.fluteLabel, /Straight Flute/);
+  assert.match(d.fluteLabel, /Gold Hackathon/);
   assert.match(d.definition, /20\+ minutes/);
   assert.equal(d.cohort.batchId, ids.cur);
   assert.equal(d.learners, 4);
@@ -192,7 +192,7 @@ test("retention-detail: default flute, no earlier batch, bad input and roles", a
   assert.equal(first.json.learners, 0);
   assert.ok(first.json.weeks.every(w => !w.held));
   assert.equal(first.json.cohort.straightBatchId, null);
-  assert.match(first.json.note, /Nobody is in Side Flute/);
+  assert.match(first.json.note, /Nobody is in Phase 2/);
   assert.equal((await call("GET", `/api/batches/${ids.cur}/retention-detail?flute=bass`)).status, 400);
   assert.equal((await call("GET", `/api/batches/99999/retention-detail`)).status, 404);
   assert.equal((await call("GET", `/api/batches/abc/retention-detail`)).status, 404);
@@ -274,9 +274,9 @@ test("chat: week_query any / new / side flute numbers", async () => {
   assert.equal(any.count, 3); // a1, a2, a3
   assert.equal(nw.count, 1);
   assert.equal(side.count, 2);
-  assert.match(side.group, /Side Flute people/);
-  assert.equal(sideRel.count, 2); // Side Flute week 2 = their Straight week 2 (b1 and b2)
-  assert.match(sideRel.note, /Straight Flute weeks in the previous batch/);
+  assert.match(side.group, /Phase 2 people/);
+  assert.equal(sideRel.count, 2); // Phase 2 week 2 = their Straight week 2 (b1 and b2)
+  assert.match(sideRel.note, /Gold Hackathon weeks in the previous batch/);
   assert.match(bad.error, /weeks 1–7/);
 });
 
@@ -301,7 +301,7 @@ test("chat: Admin tools — retention_detail, list_counts, batch_overview, sessi
   assert.ok(ov.straight.todaysCalls && typeof ov.straight.todaysCalls.just_slipped === "number", "overview has today's calls per list");
   assert.equal(ov.straight.paidLearners, 4);
   assert.equal(ov.straight.week1SundayAttended, 3);
-  assert.ok(sess.sessions.length >= 3 && sess.sessions.every(s => s.type === "Sunday Learning"));
+  assert.ok(sess.sessions.length >= 3 && sess.sessions.every(s => s.type === "Sunday Hackathon"));
   assert.equal(batches.batches.length, 2);
   assert.equal(batches.defaultBatchId, ids.cur);
   assert.equal(found.matches.length, 1);
@@ -460,7 +460,7 @@ test("chat (2 Dec): every answer says how it was worked out, in plain words (no 
   mockOpenAI(toolCalls(["week_query", { flute: "straight", weeks: [1, 3], mode: "all" }]), text("2 people came in both week 1 and week 3."));
   const r = await ask("How many attended week 1 and 3?");
   assert.equal(r.json.checked, true);
-  assert.deepEqual(r.json.steps, [{ label: "Counted people by weeks attended", detail: "Straight Flute · weeks 1, 3 · came to all", ok: true }]);
+  assert.deepEqual(r.json.steps, [{ label: "Counted people by weeks attended", detail: "Gold Hackathon · weeks 1, 3 · came to all", ok: true }]);
 });
 
 test("chat (2 Dec): an answer with a number that isn't in the data is held back; the data is shown instead", async () => {

@@ -188,7 +188,7 @@ test("countWeeks: unknown mode throws a 400", () => {
   assert.throws(() => countWeeks(group(), [0], "most"), e => e.status === 400);
 });
 
-test("countWeeks: new respects scope so side-flute first-timers ignore Straight Flute weeks", () => {
+test("countWeeks: new respects scope so side-flute first-timers ignore Gold Hackathon weeks", () => {
   const ls = [person(1, [1, 2, 9], { heldUpTo: 10 }), person(2, [8, 9], { heldUpTo: 10 })];
   assert.deepEqual(countWeeks(ls, [8], "new", { scope: SIDE_IDXS }).learnerIds, [1]);
   // Without a scope the whole 14 weeks count, so P1 is not new

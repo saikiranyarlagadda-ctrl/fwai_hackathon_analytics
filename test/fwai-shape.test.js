@@ -8,6 +8,7 @@ const fwai = code => {
   const env = { ...process.env };
   delete env.PROGRAM_WEEKS;
   delete env.PRACTICE_DAYS;
+  delete env.LEARNING_DAYS;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", code], { env, cwd: process.cwd() });
   return JSON.parse(out.toString());
 };
@@ -77,4 +78,11 @@ test("fwai: a morning repeat and a room opened early never wipe out the 7:30 PM 
   const ic = r.find(s => s.date === "2026-10-22" && s.type === "Thursday Inner Circle");
   assert.equal(ic.paid, 2, JSON.stringify(ic)); // both stayed 20+ min in the 7 PM class
   assert.equal(ic.start, "19:10"); // the 7:44 AM room opening didn't move the start
+});
+
+test("fwai: a hackathon class on a Saturday (Demo Day) counts as the week's hackathon, a Tuesday one doesn't", () => {
+  const r = fwai(`
+    import { sessionType } from "./server/model.js";
+    console.log(JSON.stringify([sessionType("learning_p1", "2026-11-21"), sessionType("learning_p1", "2026-11-15"), sessionType("learning_p1", "2026-11-17"), sessionType("practice_p1", "2026-11-19")]));`);
+  assert.deepEqual(r, ["Sunday Hackathon", "Sunday Hackathon", "Extra Learning", "Thursday Inner Circle"]);
 });

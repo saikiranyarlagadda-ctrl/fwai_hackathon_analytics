@@ -33,6 +33,8 @@ export const SESSION_TYPES = ["Sunday Hackathon", "Tuesday Practice", "Thursday 
 export const WEEKS = Number(process.env.PROGRAM_WEEKS) || 6;
 // Days after Sunday the practice / Inner Circle meeting runs on (4 = Thursday)
 export const PRACTICE_OFFSETS = String(process.env.PRACTICE_DAYS || "4").split(",").map(Number);
+// Weekdays (0 = Sunday) a hackathon-slot class counts as the week's main class: FWAI's Demo Day ran on a Saturday
+export const LEARNING_DAYS = String(process.env.LEARNING_DAYS || "0,6").split(",").map(Number);
 // Freedom with AI' own Zoom logins (host / co-host) — never counted as attendees
 export const STAFF_EMAIL_DOMAINS = ["freedomwithai.com", "igaccelerators.com"];
 // The Zoom account's own host logins that aren't on a company domain
@@ -65,7 +67,7 @@ export const DEFAULT_RULES = {
 export function sessionType(slot, dateStr) {
   const kind = SLOTS[slot]?.kind;
   const wd = weekday(dateStr);
-  if (kind === "learning") return wd === 0 ? "Sunday Hackathon" : "Extra Learning";
+  if (kind === "learning") return LEARNING_DAYS.includes(wd) ? "Sunday Hackathon" : "Extra Learning";
   if (wd === 2) return "Tuesday Practice";
   if (wd === 4) return "Thursday Inner Circle";
   return "Extra Practice";

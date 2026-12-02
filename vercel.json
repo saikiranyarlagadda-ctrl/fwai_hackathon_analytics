@@ -4,7 +4,7 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "regions": [
-    "hnd1"
+    "sin1"
   ],
   "functions": {
     "api/index.js": {

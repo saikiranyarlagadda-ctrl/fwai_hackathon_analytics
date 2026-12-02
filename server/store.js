@@ -2,7 +2,7 @@
 // Any write (sync, review decision, settings, import) calls invalidate().
 import { q, q1 } from "./db.js";
 import { buildBatchModel, phase1Attendees, activeLearners, DEFAULT_RULES, WEEKS, batchCalendar, batchStatus, buildJourney, buildSideJourney, FLUTE_NAME, CALL_LISTS, weekCame } from "./model.js";
-import { suggestLearners, nameEmailCandidates, regionFor, normEmail, phoneKey } from "./match.js";
+import { suggestLearners, nameEmailCandidates, sameFirstName, regionFor, normEmail, phoneKey } from "./match.js";
 import { todayIst, addDays, fmtShortDate } from "./time.js";
 import { loadZoomAccounts } from "./zoom.js";
 
@@ -390,7 +390,7 @@ export function reviewItems(batchId) {
     // "Likely match" (Kundan, 2 Dec): name and email letters both 80%+ the same as a learner's, but not sure enough
     // to count on its own (two learners fit, or the name is only 80–89% the same). These come first, for one tap.
     const items = visible.map(u => {
-      const likely = nameEmailCandidates({ name: u.zoomName, email: u.zoomEmail }, c.learners).filter(x => !x.weak).slice(0, 3).map(x => ({
+      const likely = nameEmailCandidates({ name: u.zoomName, email: u.zoomEmail }, c.learners).filter(x => !x.weak && sameFirstName(u.zoomName, x.learner.name)).slice(0, 3).map(x => ({
         learnerId: x.learner.id, name: x.learner.name, email: x.learner.email || "", phone: x.learner.phone || "",
         confidence: Math.round(((x.nameSimilarity + x.emailSimilarity) / 2) * 100), likely: true,
         reason: `Likely match: name ${Math.round(x.nameSimilarity * 100)}% and email ${x.numbersDiffer ? "letters" : ""} ${Math.round(x.emailSimilarity * 100)}% the same${x.numbersDiffer ? " (the numbers differ)" : ""}`.replace("email  ", "email ")

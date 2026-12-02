@@ -204,15 +204,15 @@ test("review suggestions rank the closest name first", () => {
 
 test("review suggestions: a name alone stays at 70 or below, email evidence ranks higher, same-name ties are flagged", () => {
   const ls = [
-    { id: 11, name: "Tushar More", email: "tm.music@x.com", phone: "" },
-    { id: 12, name: "Tushar More", email: "tushar.more88@y.com", phone: "" },
+    { id: 11, name: "Kunal Rao", email: "kr.music@x.com", phone: "" },
+    { id: 12, name: "Kunal Rao", email: "kunal.rao88@y.com", phone: "" },
     { id: 13, name: "Tushar Patil", email: "", phone: "" }
   ];
-  const byName = suggestLearners({ name: "Tushar More", email: "" }, ls);
+  const byName = suggestLearners({ name: "Kunal Rao", email: "" }, ls);
   assert.ok(byName.every(x => x.confidence <= 70));
   assert.equal(byName[0].sameName, 2);
   assert.match(byName[0].reason, /2 learners have this name/);
-  const withEmail = suggestLearners({ name: "Tushar More", email: "tushar.more88@gmail.com" }, ls);
+  const withEmail = suggestLearners({ name: "Kunal Rao", email: "kunal.rao88@gmail.com" }, ls);
   assert.equal(withEmail[0].learnerId, 12);
   assert.ok(withEmail[0].confidence > 90);
   assert.ok(!withEmail[0].sameName);

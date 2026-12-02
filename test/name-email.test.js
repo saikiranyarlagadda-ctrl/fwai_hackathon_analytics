@@ -91,13 +91,34 @@ test("email typos gmil.com and .comis are fixed", () => {
   assert.equal(fixEmailTypos("someone@gmail.comis"), "someone@gmail.com");
 });
 
-test("name + email: a short common email core is not a match when the numbers differ (praveen188668 vs praveen1335)", () => {
-  const P = [{ id: 1, name: "Praveen", email: "praveen1335@gmail.com" }, { id: 2, name: "Praveen B", email: "praveen75.b@gmail.com" }];
-  const w = { name: "Praveen k m", email: "praveen188668@gmail.com" };
+test("name + email: a short common email core is not a match when the numbers differ (mohan4411 vs mohan27)", () => {
+  const P = [{ id: 1, name: "Mohan", email: "mohan27@example.com" }, { id: 2, name: "Mohan B", email: "mohan88.b@example.com" }];
+  const w = { name: "Mohan k r", email: "mohan4411@example.com" };
   assert.ok(nameEmailCandidates(w, P).every(x => x.weak), "offered at most as a weak suggestion, never a Likely match");
   assert.equal(resolveIdentity(w, buildLearnerIndex(P), new Map()).learnerId, null);
   // a distinctive core still matches with other numbers, and says the numbers differ
   const c = nameEmailCandidates({ name: "Seema Verma", email: "seemaverma2007.sv@example.com" }, L);
   assert.equal(c[0].learner.id, 1);
   assert.equal(c[0].numbersDiffer, true);
+});
+
+test("email letters: the same distinctive email letters + a name word in common = that learner (Arjun Menon = Arjun)", async () => {
+  const { shareNameWord, sameFirstName } = await import("../server/match.js");
+  // Made-up people shaped like the real review queue
+  const P = [
+    { id: 1, name: "Arjun", email: "arjunmenonx4410@example.com" },
+    { id: 2, name: "Varun Menon", email: "varunmenonx9921@example.com" },
+    { id: 3, name: "Christabel Fernz", email: "chrisfernz77@example.com" },
+    { id: 4, name: "Kabir Lodha", email: "kabirlodha@example.com" }
+  ];
+  const ix = buildLearnerIndex(P);
+  const r = resolveIdentity({ name: "Arjun Menon", email: "arjunmenonx02@example.com" }, ix, new Map());
+  assert.equal(r.learnerId, 1);
+  assert.equal(r.via, "email_letters");
+  assert.equal(resolveIdentity({ name: "Chris fernz", email: "chris.fernz@example.com" }, ix, new Map()).learnerId, 3);
+  // same letters but no name in common: not counted
+  assert.equal(resolveIdentity({ name: "Tara", email: "arjunmenonx99@example.com" }, ix, new Map()).learnerId, null);
+  assert.equal(shareNameWord("Ramaraju Kota", "raju kota ramaraju"), true);
+  assert.equal(sameFirstName("Arjun Menon", "Varun Menon"), false);
+  assert.equal(sameFirstName("Arjun Menon", "Arjun"), true);
 });

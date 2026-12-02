@@ -69,7 +69,7 @@ export function fixEmailTypos(email) {
     .replace(/\.(comm|coom|comn|xom|vom|comis|coms)$/, ".com");
 }
 
-/** Full-name key for name matching: needs 2+ real words ("Kumodini Jain", not "K M" or "Preeti"). */
+/** Full-name key for name matching: needs 2+ real words ("Lavanya Iyer", not "K M" or "Preeti"). */
 export function fullNameKey(name) {
   const t = nameTokens(name);
   return t.length >= 2 && t.join("").length >= 6 ? t.join(" ") : "";
@@ -123,11 +123,14 @@ function makeLearnerIndex(learners) {
   const byNameAnyOrder = new Map(); // the same words in any order ("KB Vijayakumar" = "Vijayakumar KB"), null when shared
   const byEmailParts = new Map(); // email parts in any order ("vaibhav.cuse" = "cuse.vaibhav"), null when shared
   const byExactName = new Map(); // the whole name, letters only, initials kept ("Madhurya S"), null when two learners share it
+  const byEmailLetters = new Map(); // email without numbers/dots, 10+ letters ("arjunmenonx"), null when two learners share it
   const putOnce = (map, k, l) => { if (k) map.set(k, map.has(k) && map.get(k)?.id !== l.id ? null : l); };
   for (const l of learners) {
     putOnce(byNameAnyOrder, anyOrderNameKey(l.name), l);
     putOnce(byEmailParts, emailPartsKey(l.email), l);
     putOnce(byExactName, exactNameKey(l.name), l);
+    const el = emailLetters(l.email);
+    if (el.length >= NE_DISTINCT_LEN) putOnce(byEmailLetters, el, l);
     byId.set(l.id, l);
     const e = normEmail(l.email);
     if (e && !byEmail.has(e)) byEmail.set(e, l);
@@ -136,7 +139,7 @@ function makeLearnerIndex(learners) {
     const n = fullNameKey(l.name);
     if (n) byName.set(n, byName.has(n) && byName.get(n)?.id !== l.id ? null : l);
   }
-  return { byEmail, byPhone, byName, byNameAnyOrder, byEmailParts, byExactName, byId, all: learners };
+  return { byEmail, byPhone, byName, byNameAnyOrder, byEmailParts, byExactName, byEmailLetters, byId, all: learners };
 }
 
 /**
@@ -188,6 +191,13 @@ export function resolveIdentity({ name, email, phone }, index, links) {
   // Then (Kundan, 2 Dec): the name is 90%+ the same AND the email letters 80%+ the same, for one learner only
   const ne = e && !(link && link.decision === "no_fuzzy") ? nameEmailMatch({ name, email: e }, index.all) : null;
   if (ne) return { personKey: `learner:${ne.learner.id}`, learnerId: ne.learner.id, via: "name_email", similarity: ne.emailSimilarity, nameSimilarity: ne.nameSimilarity, excluded: false, identityKey };
+  // Then (FWAI, 2 Dec): the same distinctive email letters as exactly one learner, numbers aside, and a name word
+  // in common ("Arjun Menon" <arjunmenonx02> = "Arjun" <arjunmenonx4410>; "Chris fernz" = "Christabel Fernz")
+  if (e && !(link && link.decision === "no_fuzzy")) {
+    const el = emailLetters(e);
+    const byLetters = el.length >= NE_DISTINCT_LEN ? index.byEmailLetters?.get(el) : null;
+    if (byLetters && shareNameWord(name, byLetters.name)) return { personKey: `learner:${byLetters.id}`, learnerId: byLetters.id, via: "email_letters", similarity: 1, excluded: false, identityKey };
+  }
   // Then (2 Dec, "the most matched we can confirm"): the whole Zoom name is exactly one paid learner's name and no
   // other learner of all of them has it ("Bromio", "Madhurya S"). Initials count, so "S Vaidya" is not "A vaidya".
   if (!(link && link.decision === "no_fuzzy")) {
@@ -331,6 +341,18 @@ const NE_MIN_LEN = 6;
 export const nameLetters = name => nameTokens(name).join("").replace(/[^a-z]/g, "");
 export const emailLetters = email => emailCore(email).replace(/[^a-z]/g, "");
 
+/** Two names share a word of 3+ letters, or one word starts the other ("Chrys" / "Chrystopher"). */
+export function shareNameWord(a, b) {
+  const x = nameTokens(a).filter(t => t.length >= 3), y = nameTokens(b).filter(t => t.length >= 3);
+  return x.some(t => y.some(u => t === u || (Math.min(t.length, u.length) >= 4 && (t.startsWith(u) || u.startsWith(t)))));
+}
+
+/** The first names agree ("Rishi Krishnan" / "Rishi"), or one starts the other; "Nisha" / "Rishi" don't. */
+export function sameFirstName(a, b) {
+  const x = nameTokens(a)[0], y = nameTokens(b)[0];
+  return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))));
+}
+
 /** 1 − edits / longer length (0–1); with `min`, anything below it comes back as 0 (and is found faster). */
 export function textSimilarity(a, b, min = 0) {
   if (!a || !b) return 0;
@@ -384,7 +406,7 @@ export function nameEmailCandidates({ name, email }, learners) {
     const letterSimilarity = textSimilarity(zm, c.mail, NAME_EMAIL_MIN);
     if (letterSimilarity < NAME_EMAIL_MIN) continue;
     // Numbers are ignored only when the letters say who it is (seemaverma2007 = seemaverma5628). A short, common
-    // core like "praveen" (praveen188668 vs praveen1335) is many people: then the whole email must be close too.
+    // core like "mohan" (mohan4411 vs mohan27) is many people: then the whole email must be close too.
     const fullSimilarity = emailSimilarity(email, c.l.email);
     const numbersDiffer = fullSimilarity < NAME_EMAIL_MIN;
     seen.add(c.l.id);

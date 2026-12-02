@@ -5,27 +5,27 @@ import { resolveIdentity, buildLearnerIndex, fixEmailTypos, fullNameKey, phoneKe
 
 // ---------- matching ----------
 const L = [
-  { id: 1, name: "Kumodini Jain", email: "kumodinimj@gmail.com", phone: "+91 99693 09580" },
+  { id: 1, name: "Lavanya Iyer", email: "lavanyaiyerx@gmail.com", phone: "+91 90000 12345" },
   { id: 2, name: "Vinod Kumar", email: "v1@gmail.com", phone: "" },
   { id: 3, name: "Vinod Kumar", email: "v2@gmail.com", phone: "" },     // same full name twice → never auto-matched
   { id: 4, name: "Preeti", email: "preeti@gmail.com", phone: "" },      // single word → never auto-matched by name
-  { id: 5, name: "Ajit Sawant", email: "drajitsawant@gmail.com", phone: "" }
+  { id: 5, name: "Ajay Salvi", email: "drajaysalvix@gmail.com", phone: "" }
 ];
 const idx = buildLearnerIndex(L);
 const none = new Map();
 
-test("match: exact email wins", () => assert.equal(resolveIdentity({ name: "x", email: "KUMODINIMJ@gmail.com" }, idx, none).learnerId, 1));
+test("match: exact email wins", () => assert.equal(resolveIdentity({ name: "x", email: "LAVANYAIYERX@gmail.com" }, idx, none).learnerId, 1));
 test("match: common domain typos are fixed (gmsil, .con, .comm, gmai, hotmsil)", () => {
-  assert.equal(fixEmailTypos("drajitsawant@gmsil.com"), "drajitsawant@gmail.com");
+  assert.equal(fixEmailTypos("drajaysalvix@gmsil.com"), "drajaysalvix@gmail.com");
   assert.equal(fixEmailTypos("a@gmail.con"), "a@gmail.com");
   assert.equal(fixEmailTypos("a@gmail.comm"), "a@gmail.com");
   assert.equal(fixEmailTypos("a@gmai.com"), "a@gmail.com");
   assert.equal(fixEmailTypos("a@hotmsil.com"), "a@hotmail.com");
-  assert.equal(resolveIdentity({ name: "x", email: "drajitsawant@gmsil.com" }, idx, none).learnerId, 5);
+  assert.equal(resolveIdentity({ name: "x", email: "drajaysalvix@gmsil.com" }, idx, none).learnerId, 5);
 });
 test("match: a real different domain is NOT 'fixed'", () => assert.equal(fixEmailTypos("a@gmx.com"), "a@gmx.com"));
 test("match: unique full name matches when the email doesn't", () => {
-  const r = resolveIdentity({ name: "kumodini  JAIN", email: "other@gmail.com" }, idx, none);
+  const r = resolveIdentity({ name: "lavanya  IYER", email: "other@gmail.com" }, idx, none);
   assert.equal(r.learnerId, 1);
   assert.equal(r.via, "name");
 });
@@ -37,18 +37,18 @@ test("match (2 Dec): a whole name only one learner has links (with undo); a shar
   assert.equal(r.via, "name_exact");
   assert.equal(resolveIdentity({ name: "Preeti", email: "zz@y.com" }, idx, new Map([["email:zz@y.com", { decision: "no_fuzzy" }]])).learnerId, null);
   assert.equal(resolveIdentity({ name: "VinodKumar", email: "vk@y.com" }, idx, none).learnerId, null); // two Vinod Kumars
-  assert.equal(resolveIdentity({ name: "S Sawant", email: "ss@y.com" }, idx, none).learnerId, null); // initials count
+  assert.equal(resolveIdentity({ name: "S Salvi", email: "ss@y.com" }, idx, none).learnerId, null); // initials count
   assert.equal(exactNameKey("Dr. R N Rao"), exactNameKey("RN Rao")); // a title first is dropped
   assert.notEqual(exactNameKey("Chandrashekar DR"), exactNameKey("Chandrashekar")); // "DR" at the end is initials
 });
 test("match: device words don't make a name ('Asha iPhone' ≠ 2 words)", () => assert.equal(fullNameKey("Preeti iPhone"), ""));
 test("match: phone keys compare the last 10 digits", () => {
-  assert.equal(phoneKey("+91 99693 09580"), phoneKey("09969309580"));
-  assert.equal(normPhone("9969309580"), "919969309580");
+  assert.equal(phoneKey("+91 90000 12345"), phoneKey("09000012345"));
+  assert.equal(normPhone("9000012345"), "919000012345");
 });
 test("match: a 'not a learner' decision excludes the person", () => {
-  const links = new Map([["email:kumodinimj@gmail.com", { decision: "not_learner" }]]);
-  assert.equal(resolveIdentity({ name: "x", email: "kumodinimj@gmail.com" }, idx, links).excluded, true);
+  const links = new Map([["email:lavanyaiyerx@gmail.com", { decision: "not_learner" }]]);
+  assert.equal(resolveIdentity({ name: "x", email: "lavanyaiyerx@gmail.com" }, idx, links).excluded, true);
 });
 test("staff: Freedom with AI team logins are never attendees", () => {
   assert.equal(isStaffEmail("connect@freedomwithai.com"), true);

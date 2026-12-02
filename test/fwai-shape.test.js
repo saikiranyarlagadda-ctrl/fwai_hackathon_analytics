@@ -86,3 +86,26 @@ test("fwai: a hackathon class on a Saturday (Demo Day) counts as the week's hack
     console.log(JSON.stringify([sessionType("learning_p1", "2026-11-21"), sessionType("learning_p1", "2026-11-15"), sessionType("learning_p1", "2026-11-17"), sessionType("practice_p1", "2026-11-19")]));`);
   assert.deepEqual(r, ["Sunday Hackathon", "Sunday Hackathon", "Extra Learning", "Thursday Inner Circle"]);
 });
+
+test("fwai: a Zoom row with no registration uses the phone the same email registered with for another session", () => {
+  const r = fwai(`
+    import { buildBatchModel, DEFAULT_RULES } from "./server/model.js";
+    const batch = { id: 1, name: "B", startDate: "2026-10-11" };
+    const meetings = [{ id: 1, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "111", startTime: "19:30", durationMin: 180 },
+                      { id: 2, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "222", startTime: "19:30", durationMin: 180 }];
+    const at = (d, t) => new Date(d + "T" + t + ":00+05:30").toISOString();
+    const instances = [{ uuid: "a", batchMeetingId: 1, startTime: at("2026-10-11", "19:00"), endTime: at("2026-10-11", "22:00") }];
+    const rows = [{ instanceUuid: "a", name: "Asha", email: "asha.other@x.com", joinTime: at("2026-10-11", "19:30"), leaveTime: at("2026-10-11", "21:00") }];
+    const registrants = [{ meetingId: "222", registrantId: "r1", email: "asha.other@x.com", firstName: "Asha", phone: "+91 98765 43210" }];
+    const learners = [{ id: 7, name: "Asha Rao", email: "asha.paid@x.com", phone: "+919876543210", status: "paid", paymentDate: "2026-10-01" }];
+    const m = buildBatchModel({ batch, meetings, instances, rows, registrants, learners, links: new Map(), dnc: new Set(), rules: DEFAULT_RULES, today: "2026-12-02" });
+    console.log(JSON.stringify(m.sessions.find(s => s.date === "2026-10-11").paidAttended));`);
+  assert.equal(r, 1);
+});
+
+test("fwai: AI note-taker bots are never attendees", async () => {
+  const { isNoteBot } = await import("../server/model.js");
+  assert.equal(isNoteBot({ name: "Fireflies.ai Notetaker Angela", email: "fred@fireflies.ai" }), true);
+  assert.equal(isNoteBot({ name: "Read.ai meeting notes", email: "" }), true);
+  assert.equal(isNoteBot({ name: "Ravi Otter", email: "ravi@gmail.com" }), false);
+});

@@ -90,3 +90,14 @@ test("email typos gmil.com and .comis are fixed", () => {
   assert.equal(fixEmailTypos("someone1967@gmil.com"), "someone1967@gmail.com");
   assert.equal(fixEmailTypos("someone@gmail.comis"), "someone@gmail.com");
 });
+
+test("name + email: a short common email core is not a match when the numbers differ (praveen188668 vs praveen1335)", () => {
+  const P = [{ id: 1, name: "Praveen", email: "praveen1335@gmail.com" }, { id: 2, name: "Praveen B", email: "praveen75.b@gmail.com" }];
+  const w = { name: "Praveen k m", email: "praveen188668@gmail.com" };
+  assert.ok(nameEmailCandidates(w, P).every(x => x.weak), "offered at most as a weak suggestion, never a Likely match");
+  assert.equal(resolveIdentity(w, buildLearnerIndex(P), new Map()).learnerId, null);
+  // a distinctive core still matches with other numbers, and says the numbers differ
+  const c = nameEmailCandidates({ name: "Seema Verma", email: "seemaverma2007.sv@example.com" }, L);
+  assert.equal(c[0].learner.id, 1);
+  assert.equal(c[0].numbersDiffer, true);
+});

@@ -43,6 +43,8 @@ export const isStaffEmail = email => {
   const e = String(email || "").trim().toLowerCase();
   return STAFF_EMAILS.includes(e) || STAFF_EMAIL_DOMAINS.some(d => e.endsWith("@" + d));
 };
+// AI note-takers that join calls ("Fireflies.ai Notetaker Angela", Otter, Read.ai, Fathom, tl;dv)
+export const isNoteBot = row => /notetaker|fireflies\.ai|otter\.ai|read\.ai|fathom|tldv|\bmeeting bot\b/i.test(`${row?.name || ""} ${row?.email || ""}`);
 const REGIONS = ["All", "India", "Overseas"];
 
 export const DEFAULT_RULES = {
@@ -291,14 +293,18 @@ export function buildBatchModel(input) {
   // Resolve every row once. A second device that joined with no email ("Narayan Bhat", no email) is the
   // same person as the identified "Narayan Bhat" in the same session — merge it instead of counting twice.
   const resolved = [];
+  const registrantPhoneByEmail = new Map();
+  for (const r of registrants) if (r.phone && r.email && !registrantPhoneByEmail.has(normEmail(r.email))) registrantPhoneByEmail.set(normEmail(r.email), r.phone);
   const knownNameInSession = new Map(); // sessionId -> Map(fullName -> identity)
   for (const row of rows) {
-    if (isStaffEmail(row.email)) continue; // FWAI team host logins are not learners
+    if (isStaffEmail(row.email) || isNoteBot(row)) continue; // FWAI team host logins and note-taker bots are not learners
     const s = instanceSession.get(row.instanceUuid);
     if (!s || !row.joinTime || !row.leaveTime) continue;
     const reg = row.registrantId ? registrantById.get(row.registrantId) : null;
     const email = row.email || reg?.email || "";
-    const phone = reg?.phone || "";
+    // No registration on this row (FWAI deletes a mission's meeting, and its registrations, after it runs):
+    // use the phone the same email gave when registering for another session of the batch
+    const phone = reg?.phone || registrantPhoneByEmail.get(normEmail(email)) || "";
     const id = resolveIdentity({ name: row.name, email, phone }, index, links);
     resolved.push({ row, s, email, phone, id });
     if (id.excluded || !email) continue;

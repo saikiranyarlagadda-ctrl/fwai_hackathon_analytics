@@ -362,6 +362,7 @@ function neIndex(learners) {
 }
 
 /** Learners whose name AND email letters are both NAME_EMAIL_MIN+ the same as this Zoom person's, best first. */
+const NE_DISTINCT_LEN = 10; // email letters (numbers removed) long enough to tell people apart
 export function nameEmailCandidates({ name, email }, learners) {
   const zn = nameLetters(name), zm = emailLetters(email);
   if (zn.length < NE_MIN_LEN || zm.length < NE_MIN_LEN || !learners?.length) return [];
@@ -380,10 +381,15 @@ export function nameEmailCandidates({ name, email }, learners) {
     if (seen.has(c.l.id)) continue;
     const nameSimilarity = textSimilarity(zn, c.name, NAME_EMAIL_MIN);
     if (nameSimilarity < NAME_EMAIL_MIN) continue;
-    const emailSimilarity = textSimilarity(zm, c.mail, NAME_EMAIL_MIN);
-    if (emailSimilarity < NAME_EMAIL_MIN) continue;
+    const letterSimilarity = textSimilarity(zm, c.mail, NAME_EMAIL_MIN);
+    if (letterSimilarity < NAME_EMAIL_MIN) continue;
+    // Numbers are ignored only when the letters say who it is (seemaverma2007 = seemaverma5628). A short, common
+    // core like "praveen" (praveen188668 vs praveen1335) is many people: then the whole email must be close too.
+    const fullSimilarity = emailSimilarity(email, c.l.email);
+    const numbersDiffer = fullSimilarity < NAME_EMAIL_MIN;
     seen.add(c.l.id);
-    out.push({ learner: c.l, nameSimilarity: Math.round(nameSimilarity * 100) / 100, emailSimilarity: Math.round(emailSimilarity * 100) / 100 });
+    out.push({ learner: c.l, nameSimilarity: Math.round(nameSimilarity * 100) / 100, emailSimilarity: Math.round(letterSimilarity * 100) / 100,
+      numbersDiffer, weak: numbersDiffer && Math.min(zm.length, c.mail.length) < NE_DISTINCT_LEN });
   }
   out.sort((a, b) => b.nameSimilarity + b.emailSimilarity - a.nameSimilarity - a.emailSimilarity);
   f.cache.set(key, out);
@@ -393,7 +399,7 @@ export function nameEmailCandidates({ name, email }, learners) {
 /** The one learner to count this Zoom person as (see above), or null. */
 export function nameEmailMatch(who, learners) {
   const c = nameEmailCandidates(who, learners);
-  return c.length === 1 && c[0].nameSimilarity >= NAME_EMAIL_AUTO ? c[0] : null;
+  return c.length === 1 && c[0].nameSimilarity >= NAME_EMAIL_AUTO && !c[0].weak ? c[0] : null;
 }
 
 // Name tokens / email local parts per learner list, computed once (the list has ~35k rows)

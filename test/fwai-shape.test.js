@@ -173,3 +173,18 @@ test("fwai: someone who opened the class link for seconds (under the came rule) 
   assert.deepEqual(r.left, [2]);
   assert.deepEqual(r.never, [1], "40 seconds is not 'came': they are on Paid, never came");
 });
+
+test("fwai: a second Saturday room in a week that already has its Demo Day is an extra visit, not the week's hackathon", () => {
+  const r = fwai(`
+    import { buildBatchModel, DEFAULT_RULES } from "./server/model.js";
+    const batch = { id: 1, name: "Batch 10", startDate: "2026-10-11", breakWeeks: ["2026-11-08"] };
+    const meetings = [{ id: 1, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "111", startTime: "19:00", durationMin: 120 }];
+    const instances = [{ uuid: "demo", batchMeetingId: 1, startTime: "2026-11-21T13:30:00Z", endTime: "2026-11-21T16:30:00Z" },
+                       { uuid: "stray", batchMeetingId: 1, startTime: "2026-11-28T12:00:00Z", endTime: "2026-11-28T12:06:00Z" }];
+    const rows = [{ instanceUuid: "demo", name: "A B", email: "a@example.com", joinTime: "2026-11-21T13:31:00Z", leaveTime: "2026-11-21T15:00:00Z" },
+                  { instanceUuid: "demo", name: "C D", email: "c@example.com", joinTime: "2026-11-21T13:31:00Z", leaveTime: "2026-11-21T15:00:00Z" },
+                  { instanceUuid: "stray", name: "E F", email: "e@example.com", joinTime: "2026-11-28T12:00:30Z", leaveTime: "2026-11-28T12:05:00Z" }];
+    const m = buildBatchModel({ batch, meetings, instances, rows, registrants: [], learners: [], links: new Map(), dnc: new Set(), rules: DEFAULT_RULES, today: "2026-12-01" });
+    console.log(JSON.stringify(m.sessions.filter(s => s.date >= "2026-11-21" && s.status === "Synced").map(s => [s.date, s.week, s.type])));`);
+  assert.deepEqual(r, [["2026-11-21", 6, "Sunday Hackathon"], ["2026-11-28", 6, "Extra Learning"]]);
+});

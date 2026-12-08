@@ -276,7 +276,15 @@ export function buildBatchModel(input) {
     }
     s.startIso = start.toISOString();
     s.endIso = end ? end.toISOString() : null;
+    s.rowsTotal = s.insts.reduce((t, i) => t + (rowsPerInstance.get(i.uuid) || 0), 0);
     delete s.insts;
+  }
+  // A Saturday hackathon stands in for its week's Sunday only when that week has no other hackathon: FWAI's Demo Day
+  // (Sat 21 Nov, week 6) yes; a 6-minute room one person opened on Sat 28 Nov in the same week is an extra visit.
+  for (const s of sessions.values()) {
+    if (s.type !== "Sunday Hackathon" || weekday(s.date) !== 6) continue;
+    const rivals = [...sessions.values()].filter(x => x !== s && x.phase === s.phase && x.week === s.week && x.type === "Sunday Hackathon");
+    if (rivals.some(x => weekday(x.date) !== 6 || x.rowsTotal > s.rowsTotal || (x.rowsTotal === s.rowsTotal && x.date < s.date))) s.type = "Extra Learning";
   }
 
   // Expected-but-missing sessions (future ones and ones Zoom hasn't returned yet).

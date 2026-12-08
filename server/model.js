@@ -20,7 +20,7 @@ export const FLUTE_NAME = { "Phase 1": "Gold Hackathon", "Phase 2": "Phase 2" };
  */
 export const CALL_LISTS = [
   { key: "just_slipped", label: "Missed last week", when: "Within 48 hours, before the next Sunday", ask: "What changed this week: the time, health, the link, travel or the class? Will you join this Sunday? Do you want the recording?" },
-  { key: "slipping", label: "Stopped after 3+ weeks", when: "Within 3 days", ask: "They invested. Ask what is keeping them, offer a catch-up (practice session or recording), ask if the pace is too fast. Set a follow-up date." },
+  { key: "slipping", label: "Stopped after 3+ weeks", when: "Within 3 days", ask: "They invested. Ask what is keeping them, offer a catch-up (the Thursday Inner Circle or the recording), ask if the pace is too fast. Set a follow-up date." },
   { key: "never_started", label: "Paid, never came", when: "In the first week after payment", ask: "Did you get the Zoom link and the WhatsApp group? Is the Zoom email the same as the payment email?" },
   // Audit 7 Dec: "Paid, never came" was two groups in one list; people who came to a class in an earlier batch need another call
   { key: "came_before", label: "Came before, skipped this batch", when: "In the first week of the batch", ask: "You joined the classes last time. What stopped you this time: the time, the level, something at home? Will you join this Sunday?" },
@@ -29,12 +29,13 @@ export const CALL_LISTS = [
   { key: "paid_after_start", label: "Paid late: move to next batch", when: "Move to the next batch", ask: "Offer to join the next batch from week 1. They are not counted against retention." },
   { key: "steady", label: "Coming every week", when: "Not a rescue call: Showcase and next level", ask: "Share the Diamond Showcase invite, ask what they want next, and offer the next level." }
 ];
-export const SESSION_TYPES = ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"];
 // Gold Hackathon: 6 weeks, Sunday hackathon + Thursday Inner Circle call. The test suite runs the
 // original 7-week Sun/Tue/Thu shape (test/engine-shape.env) so every engine check still applies.
 export const WEEKS = Number(process.env.PROGRAM_WEEKS) || 6;
 // Days after Sunday the practice / Inner Circle meeting runs on (4 = Thursday)
 export const PRACTICE_OFFSETS = String(process.env.PRACTICE_DAYS || "4").split(",").map(Number);
+// FWAI has no Tuesday class: "Tuesday Practice" exists only when PRACTICE_DAYS includes Tuesday (2), as in the Flute test shape
+export const SESSION_TYPES = ["Sunday Hackathon", ...(PRACTICE_OFFSETS.includes(2) ? ["Tuesday Practice"] : []), "Thursday Inner Circle"];
 // Weekdays (0 = Sunday) a hackathon-slot class counts as the week's main class: FWAI's Demo Day ran on a Saturday
 export const LEARNING_DAYS = String(process.env.LEARNING_DAYS || "0,6").split(",").map(Number);
 // Freedom with AI' own Zoom logins (host / co-host) — never counted as attendees
@@ -76,8 +77,9 @@ export function sessionType(slot, dateStr) {
   const kind = SLOTS[slot]?.kind;
   const wd = weekday(dateStr);
   if (kind === "learning") return LEARNING_DAYS.includes(wd) ? "Sunday Hackathon" : "Extra Learning";
-  if (wd === 2) return "Tuesday Practice";
-  if (wd === 4) return "Thursday Inner Circle";
+  // Someone using the Inner Circle link on another day (FWAI: a Tuesday) is an extra visit, not a class
+  if (wd === 2 && PRACTICE_OFFSETS.includes(2)) return "Tuesday Practice";
+  if (wd === 4 && PRACTICE_OFFSETS.includes(4)) return "Thursday Inner Circle";
   return "Extra Practice";
 }
 

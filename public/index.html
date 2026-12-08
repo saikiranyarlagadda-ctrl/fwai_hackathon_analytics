@@ -4710,7 +4710,7 @@
         const neverT = (ovS.neverCame || []).filter(matchesPhaseRegion).length;
         const cbT = (ovS.calledBack || []).filter(matchesPhaseRegion);
         const nextT = (ovS.nextSessions || []).filter(matchesPhaseRegion)[0];
-        const typeT = t => ({ "Sunday Hackathon": "Hackathon", "Tuesday Practice": "Practice", "Thursday Inner Circle": "Q&A" }[t] || t);
+        const typeT = t => ({ "Sunday Hackathon": "Hackathon", "Tuesday Practice": "Practice", "Thursday Inner Circle": "Inner Circle" }[t] || t);
         const tile = (label, num, sub, go, tip) => `
           <div class="kpi-card fg-tile ${go ? "clickable" : ""}" ${go ? `onclick="${go}"` : ""} ${tip ? `title="${esc(tip)}"` : ""}>
             <div class="kpi-label"><span>${label}</span></div>
@@ -4744,7 +4744,7 @@
         const cbCame = cb.filter(x => x.came).length;
         const lastS = (ovS.lastSessions || []).filter(matchesPhaseRegion).slice(0, 3);
         const nextS = (ovS.nextSessions || []).filter(matchesPhaseRegion)[0];
-        const typeShort = t => ({ "Sunday Hackathon": "Hackathon", "Tuesday Practice": "Practice", "Thursday Inner Circle": "Q&A" }[t] || t);
+        const typeShort = t => ({ "Sunday Hackathon": "Hackathon", "Tuesday Practice": "Practice", "Thursday Inner Circle": "Inner Circle" }[t] || t);
         const item = (ico, title, text, btn) => `<div class="also-i"><span class="also-ic">${iconSvg(ico, 16)}</span><div class="also-t"><b>${title}</b><span>${text}</span></div>${btn}</div>`;
         html += `
           <section class="fg-two">
@@ -5988,7 +5988,7 @@
       cumulativeUnique: "Came at least once, {r}",
       allSoFar: "Came every week, {r}",
       sun: "Came to the Sunday class in week {w}",
-      tue: "Came to a Tuesday session in week {w}",
+      tue: "Came to a Tuesday session in week {w}", // not shown at FWAI (no Tuesday class)
       thu: "Came to Thursday Inner Circle in week {w}"
     };
     function retPeopleOf(pick, weeks, learners) {
@@ -6244,7 +6244,7 @@
     }
     const SESS_STATE_DOT = { Synced: "var(--green)", Upcoming: "var(--text-disabled)", "No session": "var(--border-strong)", "Awaiting data": "var(--amber)", "Sync failed": "var(--red)" };
     const SESS_STATES = ["Synced", "Upcoming", "No session", "Awaiting data", "Sync failed"];
-    const SESS_TYPES = ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"];
+    const SESS_TYPES = SESSION_TYPES; // FWAI: Sunday hackathon + Thursday Inner Circle, no Tuesday
     const hostOf = (boot, s) => s.hostEmail || accountLabel(boot, s.zoomAccount);
 
     function renderSessions(el, ctx) {
@@ -7132,7 +7132,7 @@
         open: "Say who you are, say we missed them this week, then ask what changed." },
       { key: "slipping", n: 2, label: "Stopped after 3+ weeks", short: "Stopped after 3+ weeks", when: "Within 3 days",
         how: ["Came 3 or more weeks in total", "Then missed the last 2 weeks or more in a row"],
-        ask: "They invested. Ask what is keeping them, offer a catch-up (practice session or recording), ask if the pace is too fast. Set a follow-up date.",
+        ask: "They invested. Ask what is keeping them, offer a catch-up (the Thursday Inner Circle or the recording), ask if the pace is too fast. Set a follow-up date.",
         open: "Say who you are, say they did well in the first weeks, then ask what is keeping them away." },
       { key: "never_started", n: "3a", label: "Paid, never came", short: "Paid, never came", when: "In the first week after payment",
         how: ["Paid before the batch started", "Never joined any class, in this batch or an earlier one", "Newest payment first", "Refunded people are never here"],
@@ -7235,7 +7235,7 @@
       const meta = callListMeta(l.leadGroup);
       return `
         <p>"Namaste ${first}, this is ${me} from Freedom with AI."</p>
-        ${l.practiceSinceLastSunday ? `<p>"Lovely to see you at the practice session. Sundays are where the new lessons happen, so it would be great to have you back."</p>` : ""}
+        ${l.practiceSinceLastSunday ? `<p>"Lovely to see you at the Thursday Inner Circle. Sundays are where the new missions happen, so it would be great to have you back."</p>` : ""}
         <p><b>Find out:</b> ${esc(meta.ask || "")}</p>`;
     }
 
@@ -7275,7 +7275,7 @@
         ? `Follow-up due ${l.followUpDue === lists.today ? "today" : esc(fmtDate(l.followUpDue))}.${last && last.note ? ` Last time: "${esc(last.note)}"` : ""}`
         : `${esc(l.callWhy || "")}${l.practiceSinceLastSunday ? " Still came to a Thursday Inner Circle." : ""}`;
       const openWith = l.followUpDue ? "Say who you are, remind them they asked for a call back today, then ask if now is a good time."
-        : l.practiceSinceLastSunday ? "Say who you are, thank them for coming to practice, then ask what is keeping them from Sundays."
+        : l.practiceSinceLastSunday ? "Say who you are, thank them for coming to the Inner Circle, then ask what is keeping them from Sundays."
         : meta.open;
       const id = Number(l.id);
       const quick = ["No answer", "Wrong or invalid number"].filter(x => o.outcomes.includes(x));
@@ -7545,7 +7545,7 @@
               <div class="lw-fp" role="group" aria-label="Filters">
                 ${[
                   ["called", "Called", ["All", "Not called", "Called"]],
-                  ["practice", "Came to practice", ["All", "Yes", "No"]],
+                  ["practice", "Came to Inner Circle", ["All", "Yes", "No"]],
                   ["band", "How often they come", [["All", "All"], ["Solid", "Comes regularly"], ["Okay", "Comes sometimes"], ["Slipping", "Rarely comes"], ["First", "First week"], ["None", "Not come yet"]]],
                   ["followup", "Follow-up", [["All", "All"], ["Due", "Due today or late"], ["Set", "Has a date"]]]
                 ].map(([k, label, opts]) => `
@@ -7661,7 +7661,7 @@
                   const admin = isAdmin();
                   return `
                     <tr class="clickable-row ${pvRow && Number(pvRow.id) === Number(l.id) ? "cur" : ""}" onclick="setListsPreview(${Number(l.id)})">
-                      <td class="name-cell" title="${esc(l.name)}">${admin ? `<a class="nm" href="#/learner/${Number(l.id)}" onclick="event.stopPropagation()">${esc(l.name)}</a>` : esc(l.name)}${l.practiceSinceLastSunday && activeTab.callList ? `<span class="tag-soft" title="Attended a Tue/Thu practice after their last Sunday">came to practice</span>` : ""}${false /* Sai, 7 Dec: no "Doing again" tag on call lists, nobody asked */ ? againTag(l.repeatOf) : ""}${activeTab.callList && l.callWhy ? `<div class="sub-cell">${esc(l.callWhy)}</div>` : ""}<div class="nc-meta">${esc(fluteLabel(l.phase))}${activeTab.callList && callerFor(res.data, l.id) ? ` · caller ${esc(callerShort(res.data, callerFor(res.data, l.id)))}` : ""}${["never_started", "came_before"].includes(activeTab.id) ? (l.paymentDate ? ` · paid ${esc(fmtDate(l.paymentDate))}` : "") : ` · ${esc(String(l.status || "").replace(/_/g, " "))} · last came ${esc(String(l.lastAttended || "never").replace(/^Week \d+ · /, ""))}<span class="nc-reg"> · regularity ${fmtNum(l.regularityScore)}</span>`}${l.phone ? `<span class="nc-ph"> · ${esc(l.phone)}</span>` : ""}</div></td>
+                      <td class="name-cell" title="${esc(l.name)}">${admin ? `<a class="nm" href="#/learner/${Number(l.id)}" onclick="event.stopPropagation()">${esc(l.name)}</a>` : esc(l.name)}${l.practiceSinceLastSunday && activeTab.callList ? `<span class="tag-soft" title="Came to a Thursday Inner Circle after their last Sunday">came to Inner Circle</span>` : ""}${false /* Sai, 7 Dec: no "Doing again" tag on call lists, nobody asked */ ? againTag(l.repeatOf) : ""}${activeTab.callList && l.callWhy ? `<div class="sub-cell">${esc(l.callWhy)}</div>` : ""}<div class="nc-meta">${esc(fluteLabel(l.phase))}${activeTab.callList && callerFor(res.data, l.id) ? ` · caller ${esc(callerShort(res.data, callerFor(res.data, l.id)))}` : ""}${["never_started", "came_before"].includes(activeTab.id) ? (l.paymentDate ? ` · paid ${esc(fmtDate(l.paymentDate))}` : "") : ` · ${esc(String(l.status || "").replace(/_/g, " "))} · last came ${esc(String(l.lastAttended || "never").replace(/^Week \d+ · /, ""))}<span class="nc-reg"> · regularity ${fmtNum(l.regularityScore)}</span>`}${l.phone ? `<span class="nc-ph"> · ${esc(l.phone)}</span>` : ""}</div></td>
                       <td class="tabular pv-hide-sm" style="white-space:nowrap;">${esc(l.phone || "–")}</td>
                       <td class="email-cell col-mid">${esc(l.email || "–")}</td>
                       <td class="col-lo">${esc(l.country || "–")}</td>
@@ -7687,7 +7687,7 @@
               const lce = l.leftClassEarly;
               const why = l.callGroup === "dropped_class" && lce && lce.leftAt ? `Left ${esc(lce.type.replace(/^Sunday /, ""))} at ${esc(lce.leftAt)}, ${fmtNum(lce.minutesBeforeEnd)} min early · stayed ${fmtNum(lce.stayedMinutes)} min`
                 : ["never_started", "came_before"].includes(l.callGroup) && !l.totalMinutes ? `<span class="ph-em">${l.email ? esc(l.email) : "Never joined"}</span>`
-                : l.callWhy ? `${esc(l.callWhy)}${l.practiceSinceLastSunday ? " · came to practice" : ""}`
+                : l.callWhy ? `${esc(l.callWhy)}${l.practiceSinceLastSunday ? " · came to Inner Circle" : ""}`
                 : `Came ${fmtNum(l.weeksAttended)} of ${fmtNum(l.heldWeeks)} weeks · last came ${esc(String(l.lastAttended || "never").replace(/^Week \d+ · /, ""))}`;
               return `
                 <div class="ph-row" role="listitem" tabindex="0" onclick="openCallDialog(${Number(l.id)}, ${Number(l.batchId) || "null"}, '${esc(l.phase)}')" onkeydown="if(event.key==='Enter')this.click()">
@@ -8403,7 +8403,7 @@
           <div class="card-header">
             <div>
               <h3 class="card-title">Batch &amp; Zoom Meeting Calendar</h3>
-              <p class="card-subtitle">Each 7-week batch starts on a Sunday and uses 4 Zoom meetings (Tuesday &amp; Thursday share one meeting per phase)</p>
+              <p class="card-subtitle">Each 6-week batch starts on a Sunday: a Sunday hackathon meeting and a Thursday Inner Circle meeting (a new link per mission can be added)</p>
             </div>
           </div>
 

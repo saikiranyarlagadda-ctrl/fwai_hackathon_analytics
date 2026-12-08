@@ -121,3 +121,12 @@ test("fwai: a Saturday hackathon (Demo Day) counts in the next day's Sunday week
   assert.deepEqual(r.filter(x => x[0] === "2026-11-15")[0].slice(1), [5, "Sunday Hackathon"], "Level 5 on 15 Nov = week 5 (8 Nov was Diwali)");
   assert.deepEqual(r.filter(x => x[0] === "2026-11-21")[0].slice(1), [6, "Sunday Hackathon"], "Demo Day, Saturday 21 Nov = week 6");
 });
+
+test("fwai: no Tuesday class: someone using the Inner Circle link on a Tuesday is an extra visit, not a class", () => {
+  const r = fwai(`
+    import { SESSION_TYPES, sessionType } from "./server/model.js";
+    console.log(JSON.stringify({ types: SESSION_TYPES, tue: sessionType("practice_p1", "2026-11-03"), thu: sessionType("practice_p1", "2026-11-05") }));`);
+  assert.deepEqual(r.types, ["Sunday Hackathon", "Thursday Inner Circle"]);
+  assert.equal(r.tue, "Extra Practice");
+  assert.equal(r.thu, "Thursday Inner Circle");
+});

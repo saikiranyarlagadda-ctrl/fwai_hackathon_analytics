@@ -324,7 +324,8 @@ test("ui: Side origin card = two bar lists in one hue; % per Straight-weeks grou
   assert.match(script, /<b>\$\{dashPct\(o\.bands\[b\], o\.groupBands\[b\]\) \?\? 0\}%<\/b> · \$\{fmtNum\(o\.bands\[b\]\)\} of \$\{fmtNum\(o\.groupBands\[b\]\)\}/);
   assert.match(html, /grid-template-columns: minmax\(120px, 36%\) minmax\(40px, 1fr\) 132px;/, "fixed value column: every bar track is the same length");
   assert.match(script, /\.sort\(\(a, b\) => o\.origins\[b\] - o\.origins\[a\]\)/, "largest group first");
-  assert.match(script, /\+ \(showS \? dashRiskHtml\(\) : ""\);/, "the top is back: flute cards, then the at-risk card");
+  // FWAI (one group): the Gold Hackathon card and the at-risk card side by side, no empty space
+  assert.match(script, /<div class="grid-2 dash-cols dash-one"><div class="dash-col">\$\{flute\("straight", "Gold Hackathon"\)\}<\/div><div class="dash-col">\$\{risk\}<\/div><\/div>/, "the Gold Hackathon card, then the at-risk card next to it");
   const top = script.slice(script.indexOf("function dashHealthHtml("), script.indexOf("function dashMovementHtml("));
   assert.doesNotMatch(top, /dashOriginHtml\(\)/, "the Side origin section is not at the top any more");
 });

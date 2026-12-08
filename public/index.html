@@ -1306,7 +1306,7 @@
     .dash-bar-r { margin-left: auto; align-items: center; } .dash-sep { width: 1px; height: 18px; background: var(--border-subtle); margin: 0 4px; }
     .dash-sec .card-subtitle { font-size: 12.5px; }
     .dash-bar .sess-chip.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: var(--accent-soft); }
-    .dash-two { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: center; }
+    .dash-two { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
     .dash-table td small { display: block; font-size: 11.5px; color: var(--text-muted); }
     .dash-table tr.dash-mine td { background: var(--accent-soft); font-weight: 600; }
     .dash-cell { font: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; cursor: pointer; text-align: right; color: inherit; }
@@ -1415,6 +1415,8 @@
     @media (min-width: 761px) { .sess-filter-btn { display: none !important; } }
     .dash-recon { margin: 10px 2px 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
     .dash-cols { align-items: start; }
+    /* FWAI, one group: the Gold Hackathon and At-risk cards side by side, the same height */
+    .dash-cols.dash-one { align-items: stretch; } .dash-cols.dash-one .dash-col > .card { flex: 1; }
     .dash-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .dash-cols .dash-risk { gap: 10px 20px; }
     .dash-cols .dash-risk .btn { margin-left: auto; }
@@ -2292,7 +2294,7 @@
     @media (min-width: 861px) { .lw-views { position: sticky; top: 8px; align-self: start; max-height: calc(100vh - 16px); overflow-y: auto; } }
     .sess-more-row { text-align: center; padding: 10px 0 2px !important; border: 0 !important; background: transparent !important; }
     .dash-head.slim { justify-content: flex-end; margin: 0; } .dash-head.slim .dash-head-r { width: 100%; justify-content: flex-start; }
-    .dash-kpis.two { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+    .dash-kpis.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } /* Hackathon and Inner Circle, equal (FWAI) */
     .dash-nh { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px dashed var(--border-subtle); border-radius: 10px; color: var(--text-muted); }
     .dash-nh b { font-size: 15px; color: var(--text-secondary); } .dash-nh small { font-size: 12px; } .dash-nh .k-l { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
     .dash-picker { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .dash-picker .dash-type { width: auto; min-width: 150px; }
@@ -5122,9 +5124,7 @@
       const batch = batchById(boot, state.batchId) || {};
       let html = dashHealthHtml(batch, goal, boot, ov);
       // 8 Dec (empty space): the flute and class picker sits in the Retention header, not on a strip of its own
-      const dashPicker = `<div class="dash-picker" aria-label="Choose what the charts show"><div class="segmented" role="group" aria-label="Flute">
-            ${[["straight", "Gold Hackathon"]].map(([v, l]) => `<button class="seg-btn ${fl === v ? "active" : ""}" aria-pressed="${fl === v}" onclick="setDash('flute','${v}')">${l}</button>`).join("")}
-          </div>
+      const dashPicker = `<div class="dash-picker" aria-label="Choose what the charts show"><!-- FWAI: one group, so no group switch -->
           <select class="select-control dash-type" aria-label="Class" onchange="setDash('type', this.value)">
             ${DASH_TYPES.map(([v, l]) => `<option value="${v}" ${state.dash.type === v ? "selected" : ""}>${esc(l)}</option>`).join("")}
           </select></div>`;
@@ -5147,7 +5147,7 @@
         `% of week ${1 + off}${goal != null ? ` · goal ${esc(goal)}%` : ""} · these charts follow the class picked here`,
         `<div class="dash-two">
           <div class="table-wrap"><table class="data-table dash-table">
-            <thead><tr><th>${fl === "side" ? "Group" : "Hackathon"}</th>${Array.from({ length: 7 }, (_, i) => `<th class="num">W${i + 1 + off}</th>`).join("")}</tr></thead>
+            <thead><tr><th>${fl === "side" ? "Group" : "Hackathon"}</th>${Array.from({ length: PROGRAM_WEEKS }, (_, i) => `<th class="num">W${i + 1 + off}</th>`).join("")}</tr></thead>
             <tbody>${rows.map(row => `<tr class="${row.batchId === state.batchId ? "dash-mine" : ""}"><td>${esc(row.label)}${fl === "side" ? `<small class="muted" title="Phase 2 ran in the ${esc(row.ranIn)} batch"> · ${esc(row.ranIn)}</small>` : ""}</td>${row.weeks.map(w => cell(row, w, row.weeks[0] && row.weeks[0].came)).join("")}</tr>`).join("")}</tbody>
           </table></div>
           <div class="chart-box"><canvas id="dash-ret" role="img" aria-label="Retention curve of every hackathon"></canvas></div>
@@ -5293,7 +5293,7 @@
           </div>
           <div class="risk-proof">${k.week2Held
             ? `<b class="bad">${lostP}%</b><span>of them did not come in week 2</span><small>others: ${otherP}%</small>`
-            : `<span>Week 2 shows how many of them came back</span><small>The 82–88% drop seen at Flute Gandharvas is not measured for FWAI yet</small>`}</div>
+            : `<span>Week 2 shows how many came back</span>`}</div>
           ${people ? `<button class="btn btn-primary btn-sm" onclick="pickDashRisk()">${iconSvg("phone", 14)} See who to call</button>` : ""}
         </section>`;
     }
@@ -5352,7 +5352,8 @@
       const showS = true, showD = false;
       // Audit 7 Dec (U1): the At-risk card sits under the Straight card, in the space the taller Side card left empty
       if (showS && showD) return head + `<div class="grid-2 dash-cols"><div class="dash-col">${flute("straight", "Gold Hackathon")}${dashRiskHtml()}</div>${flute("side", "Phase 2")}</div>`;
-      return head + `<div>${showS ? flute("straight", "Gold Hackathon") : ""}${showD ? flute("side", "Phase 2") : ""}</div>` + (showS ? dashRiskHtml() : "");
+      const risk = dashRiskHtml();
+      return head + (risk ? `<div class="grid-2 dash-cols dash-one"><div class="dash-col">${flute("straight", "Gold Hackathon")}</div><div class="dash-col">${risk}</div></div>` : flute("straight", "Gold Hackathon"));
     }
 
     /** Week by week: who stayed, who left. Headline cards, bars (tap a bar) and the table (tap a number). */
@@ -5379,7 +5380,7 @@
       // Break weeks of this batch: shown as a row before the week that follows them
       const bat = batchById(boot, row.batchId) || {};
       const brks = bat.breakWeeks || [], sundays = [];
-      for (let d = bat.startDate, i = 0; d && sundays.length < 7 && i < 20; i++, d = new Date(Date.parse(d + "T00:00:00Z") + 7 * 864e5).toISOString().slice(0, 10)) if (!brks.includes(d)) sundays.push(d);
+      for (let d = bat.startDate, i = 0; d && sundays.length < PROGRAM_WEEKS && i < 20; i++, d = new Date(Date.parse(d + "T00:00:00Z") + 7 * 864e5).toISOString().slice(0, 10)) if (!brks.includes(d)) sundays.push(d);
       const moveBreaks = brks.map(d => ({ d, before: sundays.findIndex(s => s > d) + 1 })).filter(b => b.before > 1);
       let prev = null;
       const body = row.weeks.map(w => {
@@ -5626,7 +5627,7 @@
       if (!r.data || !r.data.rows.length) return;
       const rows = r.data.rows, off = dashOff(), people = canDashPeople();
       const gridColor = getCssVar("--chart-grid"), tickColor = getCssVar("--chart-tick");
-      const labels = Array.from({ length: 7 }, (_, i) => `W${i + 1 + off}`);
+      const labels = Array.from({ length: PROGRAM_WEEKS }, (_, i) => `W${i + 1 + off}`);
       const legend = { position: "bottom", labels: { color: tickColor, boxWidth: 12, font: { size: 12 } } };
       const color = i => DASH_LINE_COLORS[Math.max(0, DASH_LINE_COLORS.length - rows.length + i)];
       const lineSet = (row, i, data) => {
@@ -6211,7 +6212,7 @@
           ${pagerHtml(rows.length, pg, 50, "gotoJourneyPage")}
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Learner</th><th>Phone</th><th>Region</th><th>${side ? "W1 ······ W7 · W8 ······ W14" : "W1 ······ W7"}</th><th class="num">Weeks</th>${side ? "<th>Stage</th>" : ""}</tr></thead>
+              <thead><tr><th>Learner</th><th>Phone</th><th>Region</th><th>${side ? `W1 ······ W${PROGRAM_WEEKS} · W${PROGRAM_WEEKS + 1} ······ W${2 * PROGRAM_WEEKS}` : `W1 ······ W${PROGRAM_WEEKS}`}</th><th class="num">Weeks</th>${side ? "<th>Stage</th>" : ""}</tr></thead>
               <tbody>
                 ${pg.rows.map(l => {
                   const att = l.weeks.slice(0, n).filter(w => w.status === "attended").length;
@@ -7801,7 +7802,7 @@
       const held = ((data.heldWeeks || {})[l.phase]) || null;
       const sameBatch = !l.batchId || Number(l.batchId) === Number(state.batchId);
       const off = l.phase === "Phase 2" ? 7 : 0;
-      const weeks = (l.weeks || []).slice(0, 7);
+      const weeks = (l.weeks || []).slice(0, PROGRAM_WEEKS);
       const rows = [["sun", "Sunday"], ["thu", "Thursday"]];
       const cell = (w, k) => {
         const m = Number(w[k]) || 0;

@@ -17,6 +17,8 @@ export async function initDb({ url = process.env.DATABASE_URL, dataDir = process
     pg.types.setTypeParser(1082, v => v); // DATE stays "YYYY-MM-DD"
     pg.types.setTypeParser(20, v => Number(v)); // BIGINT counts as numbers
     const pool = new pg.Pool({ connectionString: url, max: 5, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false } });
+    // Neon drops idle connections when it pauses; an idle client's error must not crash the process (the pool replaces it)
+    pool.on("error", e => console.warn("Database connection dropped:", e.message));
     driver = {
       kind: "postgres",
       query: (text, params) => pool.query(text, params),

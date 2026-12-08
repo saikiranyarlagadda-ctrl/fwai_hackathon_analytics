@@ -289,7 +289,11 @@ const MIGRATIONS = [
   // Audit 7 Dec (Flute CRM; FWAI follows it since 8 Dec): one "came" rule everywhere = 1+ minute in the class.
   // Moves only the old 20-minute default; any other value an admin chose in Setup › Rules stays as it is.
   `UPDATE settings SET value = jsonb_set(value, '{attendedMinMinutes}', '1'::jsonb)
-   WHERE key = 'rules' AND value->>'attendedMinMinutes' = '20'`
+   WHERE key = 'rules' AND value->>'attendedMinMinutes' = '20'`,
+  // FWAI batch 10 (11 Oct 2026): no hackathon on Diwali, Sun 8 Nov (Level 5 ran 15 Nov, Demo Day Sat 21 Nov).
+  // Only when that batch has no break weeks yet; Setup › Batch & Zoom calendar can change it afterwards.
+  `UPDATE batches SET break_weeks = '["2026-11-08"]'
+   WHERE start_date = DATE '2026-10-11' AND coalesce(break_weeks, '[]') = '[]'`
 ];
 
 async function migrate() {

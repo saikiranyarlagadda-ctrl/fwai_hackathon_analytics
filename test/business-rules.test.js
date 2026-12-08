@@ -1,0 +1,463 @@
+// BUSINESS RULES: what Kundan, Harsh and Sai decided. Each test names who decided it and when.
+// These tests stand apart from the feature tests on purpose: a revert, merge or rewrite that quietly changes
+// one of these rules must fail HERE. Change a rule only when the team decides it, and update the test with
+// the new decision and its date. (7 Dec: the 3 Dec Phase 2 rule was undone together with its own tests,
+// and nothing failed. This file exists so that can't happen again.)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildBatchModel, DEFAULT_RULES } from "../server/model.js";
+import { FREE_PRODUCTS } from "../server/tagmango.js";
+import { nameEmailMatch, buildLearnerIndex, resolveIdentity, suggestLearners } from "../server/match.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const html = fs.readFileSync(path.join(ROOT, "public", "index.html"), "utf8");
+
+// Two batches: A (earlier) and B (now). In B, Phase 2 = A's Straight group continuing.
+const A = { id: 1, name: "A", startDate: "2026-10-11" };
+const B = { id: 2, name: "B", startDate: "2026-12-06" };
+const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const sunday = (batch, w) => addDays(batch.startDate, (w - 1) * 7);
+const at = (date, hhmm) => `${date}T${hhmm}:00Z`;
+const learners = [
+  { id: 1, name: "Came To Side", email: "r1@x.in", status: "paid", paymentDate: "2026-10-01" },      // A Straight → came to B Side
+  { id: 2, name: "Never Came To Side", email: "r2@x.in", status: "paid", paymentDate: "2026-10-02" }, // A Straight → nothing in B
+  { id: 3, name: "Restarted Straight", email: "r3@x.in", status: "paid", paymentDate: "2026-10-03" }, // A Straight → B Straight again
+  { id: 4, name: "Refunded In A", email: "r4@x.in", status: "refunded", paymentDate: "2026-10-04" },  // A Straight, refunded
+  { id: 5, name: "New In B", email: "r5@x.in", status: "paid", paymentDate: "2026-12-01" },           // B Straight only
+  { id: 6, name: "One Minute", email: "r6@x.in", status: "paid", paymentDate: "2026-12-02" }          // B Straight, stayed 1 min
+];
+// minutes per Sunday: a = A Straight, b1 = B Straight, b2 = B Side
+const plan = {
+  "r1@x.in": { a: [1, 2, 3, 4, 5, 6, 7], b2: [1] },
+  "r2@x.in": { a: [1, 2, 3, 4, 5, 6, 7] },
+  "r3@x.in": { a: [1, 2], b1: [1] },
+  "r4@x.in": { a: [1] },
+  "r5@x.in": { b1: [1] },
+  "r6@x.in": { b1: [1], oneMinute: true }
+};
+function build(rules = {}) {
+  const meetingsA = [{ id: 10, slot: "learning_p1", zoomAccount: "z", meetingId: "A1", startTime: "19:00", durationMin: 90 }];
+  const meetingsB = [
+    { id: 20, slot: "learning_p1", zoomAccount: "z", meetingId: "B1", startTime: "19:00", durationMin: 90 },
+    { id: 21, slot: "learning_p2", zoomAccount: "z", meetingId: "B2", startTime: "21:00", durationMin: 90 }
+  ];
+  const instA = [], instB = [], rowsA = [], rowsB = [];
+  for (let w = 1; w <= 7; w++) instA.push({ uuid: `A-${w}`, batchMeetingId: 10, startTime: at(sunday(A, w), "13:30"), endTime: at(sunday(A, w), "15:00") });
+  instB.push({ uuid: "B1-1", batchMeetingId: 20, startTime: at(sunday(B, 1), "13:30"), endTime: at(sunday(B, 1), "15:00") });
+  instB.push({ uuid: "B2-1", batchMeetingId: 21, startTime: at(sunday(B, 1), "15:30"), endTime: at(sunday(B, 1), "17:00") });
+  for (const [email, p] of Object.entries(plan)) {
+    const name = learners.find(l => l.email === email).name;
+    const leave = p.oneMinute ? "13:31" : "15:00";
+    for (const w of p.a || []) rowsA.push({ instanceUuid: `A-${w}`, name, email, joinTime: at(sunday(A, w), "13:30"), leaveTime: at(sunday(A, w), "15:00") });
+    for (const w of p.b1 || []) rowsB.push({ instanceUuid: `B1-${w}`, name, email, joinTime: at(sunday(B, w), "13:30"), leaveTime: at(sunday(B, w), leave) });
+    for (const w of p.b2 || []) rowsB.push({ instanceUuid: `B2-${w}`, name, email, joinTime: at(sunday(B, w), "15:30"), leaveTime: at(sunday(B, w), "17:00") });
+  }
+  const base = { links: new Map(), dnc: new Set(), learners, registrants: [], rules: { ...DEFAULT_RULES, ...rules }, today: "2026-12-07" };
+  const a = buildBatchModel({ ...base, batch: A, meetings: meetingsA, instances: instA, rows: rowsA, prevBatchPhase1People: new Set() });
+  const prevP1 = new Set(a.learners.filter(l => l.phase === "Phase 1").map(l => `learner:${l.id}`));
+  const bInput = { ...base, batch: B, meetings: meetingsB, instances: instB, rows: rowsB, prevBatchPhase1People: prevP1 };
+  const b = buildBatchModel(bInput);
+  b.__input = bInput;
+  return { a, b };
+}
+const inFlute = (m, phase) => m.learners.filter(l => l.phase === phase && l.status !== "refunded").map(l => l.id).sort();
+
+// ---- Came (attended) ----
+
+test("RULE came = 1+ minute in a class (Harsh, 3 Dec; audit 7 Dec: one rule on every screen)", () => {
+  assert.equal(DEFAULT_RULES.attendedMinMinutes, 1);
+  const { b } = build();
+  const oneMin = b.learners.find(l => l.id === 6);
+  assert.equal(oneMin.weeksAttended, 1, "1 minute in the class counts as came");
+});
+
+// ---- Phase 2 paid (Kundan, 3 Dec; restored 7 Dec after it was reverted) ----
+
+test("RULE Phase 2 paid = the previous batch's WHOLE Straight paid group (Kundan, 3 Dec)", () => {
+  const { b } = build();
+  // 1 came to Side, 2 never came to Side: BOTH are Side paid. 3 restarted Straight (Straight only). 4 refunded.
+  assert.deepEqual(inFlute(b, "Phase 2"), [1, 2]);
+  assert.equal(b.batch.phaseSummary.All.p2.paid, 2);
+});
+
+test("RULE Side paid is NOT only the people who came to a Side class (the 238 bug, 7 Dec)", () => {
+  const { b } = build();
+  const cameToSide = b.learners.filter(l => l.phase === "Phase 2" && l.weeksAttended > 0).length;
+  assert.equal(cameToSide, 1);
+  assert.ok(b.batch.phaseSummary.All.p2.paid > cameToSide, "Side paid must include those who have not come to Side yet");
+});
+
+test("RULE someone who restarts Straight is counted in Straight only, never in both flutes (3 Dec)", () => {
+  const { b } = build();
+  assert.ok(inFlute(b, "Phase 1").includes(3));
+  assert.ok(!inFlute(b, "Phase 2").includes(3));
+  assert.equal(b.batch.phaseSummary.All.p2.restartedStraight, 1);
+  const ids = b.learners.map(l => l.id);
+  assert.equal(new Set(ids).size, ids.length, "nobody appears twice in a batch");
+});
+
+test("RULE Side paid = previous Straight paid − restarted Straight (the sum must add up)", () => {
+  const { a, b } = build();
+  const prevStraightPaid = a.batch.phaseSummary.All.p1.paid;
+  const s = b.batch.phaseSummary.All.p2;
+  assert.equal(s.paid, prevStraightPaid - s.restartedStraight);
+});
+
+test("RULE refunded people are never counted as paid", () => {
+  const { a, b } = build();
+  assert.ok(!inFlute(a, "Phase 1").includes(4));
+  assert.ok(!inFlute(b, "Phase 2").includes(4));
+});
+
+test("RULE Side people who never came are on 'Paid, never came' with a Side sentence (3 Dec)", () => {
+  const { b } = build();
+  const p = b.learners.find(l => l.id === 2);
+  assert.equal(p.callGroup, "never_started");
+  assert.match(p.callWhy, /last batch's Gold Hackathon/);
+});
+
+// ---- Call lists (audit 7 Dec, LOGIC 7) ----
+
+test("RULE call list order: 1 Missed last week, 2 Stopped after 3+, 3a Paid never came, 3b Came before, 4 Left class early (audit 7 Dec, split 8 Dec)", () => {
+  const order = [...html.matchAll(/\{ key: "(\w+)", n: "?(\w+)"?, label: "([^"]+)"/g)].map(m => `${m[2]} ${m[1]} ${m[3]}`);
+  assert.deepEqual(order.slice(0, 5), [
+    "1 just_slipped Missed last week",
+    "2 slipping Stopped after 3+ weeks",
+    "3a never_started Paid, never came",
+    "3b came_before Came before, skipped this batch",
+    "4 dropped_class Left class early"
+  ]);
+  assert.match(html, /const PRIORITY_CALL_KEYS = \["just_slipped", "slipping", "never_started", "came_before", "dropped_class"\]/);
+});
+
+// ---- Audit 7 Dec (evening PDF), fixed 8 Dec ----
+
+test("RULE 'Paid, never came' is two lists: 3a never came to any class, 3b came to Straight in an earlier batch (audit 7 Dec)", () => {
+  const { a, b } = build();
+  const earlierStraightCame = new Map(a.learners.filter(l => l.phase === "Phase 1" && l.weeksAttended > 0).map(l => [l.id, A.startDate]));
+  const b2 = buildBatchModel({ ...b.__input, earlierStraightCame });
+  const p = b2.learners.find(l => l.id === 2); // came 7 weeks of A's Straight, nothing in B
+  assert.equal(p.callGroup, "came_before");
+  assert.match(p.callWhy, /Came to Gold Hackathon in the 11 Oct 2026 batch\. Not in a Phase 2 class yet\./);
+  assert.ok(b2.lists.callLists.came_before.some(r => r.id === 2));
+  assert.ok(!b2.lists.callLists.never_started.some(r => r.id === 2), "never in both lists");
+});
+
+test("RULE lists 3a and 3b put the newest payment first (audit 7 Dec)", () => {
+  const ppl = [{ id: 1, name: "Old", email: "o@x.in", status: "paid", paymentDate: "2026-11-01" }, { id: 2, name: "New", email: "n@x.in", status: "paid", paymentDate: "2026-12-04" }, { id: 3, name: "Came", email: "c@x.in", status: "paid", paymentDate: "2026-11-20" }];
+  const m = buildBatchModel({ batch: B, links: new Map(), dnc: new Set(), learners: ppl, rules: DEFAULT_RULES, today: "2026-12-07",
+    meetings: [{ id: 20, slot: "learning_p1", zoomAccount: "z", meetingId: "B1", startTime: "19:00", durationMin: 90 }],
+    instances: [{ uuid: "B1-1", batchMeetingId: 20, startTime: at(sunday(B, 1), "13:30"), endTime: at(sunday(B, 1), "15:00") }],
+    rows: [{ instanceUuid: "B1-1", name: "Came", email: "c@x.in", joinTime: at(sunday(B, 1), "13:30"), leaveTime: at(sunday(B, 1), "15:00") }],
+    registrants: [{ meetingId: "B1", registrantId: "r1", email: "o@x.in" }, { meetingId: "B1", registrantId: "r2", email: "n@x.in" }, { meetingId: "B1", registrantId: "r3", email: "c@x.in" }] });
+  assert.deepEqual(m.lists.callLists.never_started.map(r => r.name), ["New", "Old"]);
+});
+
+test("RULE staff and test buyers are not learners: team email domains and test names, an Admin can override (audit 7 Dec)", async () => {
+  const { isStaff, autoStaffReason } = await import("../server/staff.js");
+  assert.ok(isStaff({ id: 1, name: "Ganesh kadali", email: "ganesh.kadali@freedomwithai.com" }));
+  assert.ok(isStaff({ id: 2, name: "HarshTEst", email: "connect@daveharsh.com" }));
+  assert.ok(isStaff({ id: 3, name: "Aniltest0211", email: "aniltest0211@gmail.com" }));
+  assert.ok(!isStaff({ id: 4, name: "Vinod Kumar Vij", email: "playthecontest@gmail.com" }), "'contest' in an email is not a test buyer");
+  assert.ok(!isStaff({ id: 1, name: "Ganesh kadali", email: "ganesh.kadali@freedomwithai.com" }, { 1: false }), "an Admin can say not staff");
+  assert.ok(isStaff({ id: 5, name: "Real Person", email: "real@gmail.com" }, { 5: true }), "an Admin can mark anyone");
+  assert.equal(autoStaffReason({ name: "Asha", email: "asha@gmail.com" }), null);
+});
+
+test("RULE the At-risk card follows the Region filter (audit 7 Dec: India still showed the all-region number)", async () => {
+  const { weekOneRisk } = await import("../server/trends.js");
+  const { b } = build();
+  const all = weekOneRisk(b, "straight", "All"), india = weekOneRisk(b, "straight", "India");
+  assert.ok(all.came > 0 && all.flagged > 0, "the fixture has someone at risk");
+  assert.equal(india.came, 0, "nobody in the fixture is in India");
+  assert.equal(india.flagged, 0);
+  assert.match(html, /week1-risk\?region=\$\{encodeURIComponent\(state\.region\)\}/);
+  assert.match(html, /week1-risk-people\?region=/);
+});
+
+test("RULE an upcoming Tue/Thu with far fewer registrations than Sunday is flagged in red (audit 7 Dec: '8 registered')", () => {
+  const regs = [];
+  for (let i = 0; i < 40; i++) regs.push({ meetingId: "B1", registrantId: `s${i}`, email: `s${i}@x.in` });
+  for (let i = 0; i < 3; i++) regs.push({ meetingId: "BP", registrantId: `p${i}`, email: `s${i}@x.in` });
+  const m = buildBatchModel({ batch: B, links: new Map(), dnc: new Set(), learners: [], rules: DEFAULT_RULES, today: "2026-12-07",
+    meetings: [{ id: 20, slot: "learning_p1", zoomAccount: "z", meetingId: "B1", startTime: "19:00", durationMin: 90 },
+      { id: 22, slot: "practice_p1", zoomAccount: "z", meetingId: "BP", startTime: "19:30", durationMin: 90 }],
+    instances: [], rows: [], registrants: regs });
+  const tue = m.sessions.find(s => s.type === "Tuesday Practice" && s.status === "Upcoming");
+  assert.equal(tue.registered, 3);
+  assert.equal(tue.sundayRegistered, 40);
+  assert.equal(tue.regLow, true);
+  assert.match(html, /function upcomingRegNote\(s\)/);
+});
+
+test("RULE calls a day per caller is a rule (default 40) and lists are split between the active team members (audit 7 Dec)", () => {
+  assert.equal(DEFAULT_RULES.dailyCallTarget, 40);
+  assert.match(html, /return callers\[Math\.abs\(Number\(learnerId\)\) % callers\.length\]/);
+  assert.match(html, /done today/);
+});
+
+test("RULE the Assistant's chat belongs to one login (audit 7 Dec: 'Hi Saikiran!' for another user)", () => {
+  assert.match(html, /if \(chat\.owner !== me\) \{ chat\.msgs = \[\]; chat\.owner = me; \}/);
+});
+
+test("RULE a payment date points to a batch: the first batch starting on or after it (audit 7 Dec: Side people in no batch)", async () => {
+  const { batchByPayment } = await import("../server/store.js");
+  const bs = [{ startDate: "2026-07-05" }, { startDate: "2026-08-23" }, { startDate: "2026-10-11" }, { startDate: "2026-12-06" }];
+  assert.equal(batchByPayment(bs, "2026-08-20"), "23 Aug 2026 batch");
+  assert.equal(batchByPayment(bs, "2026-12-07"), "6 Dec 2026 batch");
+  assert.match(batchByPayment(bs, "2024-11-09"), /before the CRM's first batch/);
+});
+
+// ---- TagMango (their note, 7 Dec) ----
+
+test("RULE the free 'Flute Expression Mastery Introduction' product never makes someone paid (7 Dec)", () => {
+  assert.ok(FREE_PRODUCTS.some(re => re.test("Flute Expression Mastery Introduction")));
+});
+
+// ---- Screens ----
+
+test("RULE no 100% in a flute's first week anywhere (Kundan / audit 7 Dec)", () => {
+  assert.match(html, /c\.week != null && c\.week !== c\.firstWeek \? dashPct/);
+});
+
+test("RULE each flute card shows its total paid (Sai, 7 Dec)", () => {
+  assert.match(html, /class="dash-paid"/);
+  assert.match(html, /paidTotal = psR && psR\[key === "side" \? "p2" : "p1"\]/);
+});
+
+test("RULE Customers never calls Straight + Side together 'paid' for this batch (Sai, 7 Dec)", () => {
+  assert.match(html, /<span class="bc-l">Learners in this batch<\/span>/);
+  assert.match(html, /<span class="bc-l">Gold Hackathon<\/span><b>\$\{fmtNum\(paidP1\)\}<\/b><small>paid for this batch<\/small>/);
+  assert.match(html, /<span class="bc-l">Phase 2<\/span><b>\$\{fmtNum\(paidP2\)\}<\/b><small>paid in \$\{/);
+  assert.doesNotMatch(html, /Paid learners<\/dt><dd>\$\{fmtNum\(paidRows\.length\)\}/);
+});
+
+test("RULE Straight and Side are never added into one percentage (30 Nov review)", () => {
+  assert.doesNotMatch(html, /p1\.paid \+ [^;]*p2\.paid[^;]*%/);
+});
+
+test("RULE phones: one navigation (bottom bar), list picker sheet, no cut-off chips (Sai's photos, 7 Dec)", () => {
+  assert.match(html, /@media \(max-width: 820px\) \{\s*\.hub-tabs \{ display: none !important; \}/);
+  assert.match(html, /class="lsheet" id="lw-sheet"/);
+  assert.match(html, /\.lw-views \{ display: none !important; \}/);
+});
+
+// ---- Check names (Sai, 7 Dec: "if it matches 80% auto approve, we don't need to show them there") ----
+
+const NL = [
+  { id: 1, name: "Sunita Murty", email: "sunitamurty911@example.com", phone: "+91 94487 00001" },
+  { id: 2, name: "Sunita Murty", email: "dr.sunitamurty@example.com", phone: "+91 94487 00001" },   // same person, 2nd account
+  { id: 3, name: "Tushar Morey", email: "tushar78_morey@example.com", phone: "+91 99207 00002" },
+  { id: 4, name: "tushar morey", email: "tusharmorey10@example.com", phone: "+91 99675 00003" },    // a different Tushar Morey
+  { id: 5, name: "Sagar Suryavanshi", email: "sagarsuryavanshi408@example.com", phone: "+91 78714 00004" },
+  { id: 6, name: "Meena Iyerr", email: "meenaiyer.music@example.com", phone: "+91 90000 00005" }
+];
+
+test("RULE name 80%+ and email 80%+ with the same first name = linked automatically, not in Check names (Sai, 7 Dec)", () => {
+  const r = nameEmailMatch({ name: "Meena Iyer", email: "meenaiyer.musik@example.com" }, NL);
+  assert.equal(r && r.learner.id, 6);
+});
+
+test("RULE the same person with two accounts (same phone) is linked to the best account automatically (7 Dec)", () => {
+  const r = nameEmailMatch({ name: "Sunita Murty", email: "sunitamurty@example.com" }, NL);
+  assert.equal(r && r.learner.id, 1);
+});
+
+test("RULE two different people who fit equally well stay in Check names for a person (7 Dec)", () => {
+  assert.equal(nameEmailMatch({ name: "tushar morey", email: "metusharmorey@example.com" }, NL), null);
+});
+
+test("RULE 80%+ name and email is approved even when the first names differ (Sai, 7 Dec, asked twice)", () => {
+  const r = nameEmailMatch({ name: "Tapan Suryavanshi", email: "tapan.suryavanshi@example.com" }, NL);
+  assert.equal(r && r.learner.id, 5);
+});
+
+test("RULE Side paid = the previous batch's group only; other paying people in the Side class are shown, not added (Sai, 7 Dec)", () => {
+  assert.match(html, /function sideAlsoHtml\(\)/);
+  assert.match(html, /\$\{key === "side" \? sideAlsoHtml\(\) : ""\}/);
+});
+
+test("RULE 'where they came from' names the old batch and the payment date of each person (Sai, 7 Dec)", () => {
+  assert.match(html, /<th>Did Gold Hackathon in batch<\/th>/);
+  assert.match(html, /<th>Paid on \(TagMango\)<\/th>/);
+  assert.match(html, /from older batches\$\{Object\.keys\(o\.olderGroups/);
+});
+
+test("RULE opening the app always starts on the Overview; links to one learner/session stay (Sai, 7 Dec, asked twice)", () => {
+  const src = html.match(/const HOME_AFTER_MS = [^;]+;\s*const startsHome = (\([^)]*\) => \{[\s\S]*?\n    \});/);
+  assert.ok(src, "startsHome not found");
+  const startsHome = new Function(`const HOME_AFTER_MS = 30 * 60 * 1000; return ${src[1].replace(/;\s*$/, "")}`)();
+  const now = 1_000_000_000_000, old = now - 2 * 3600e3, recent = now - 5 * 60e3;
+  assert.equal(startsHome("#/sessions", recent, now, true), true, "opening the app on Sessions = Overview, even right after using it");
+  assert.equal(startsHome("#/lists", 0, now, true), true);
+  assert.equal(startsHome("#/learner/12", old, now, true), false, "a link to one learner = stay");
+  assert.equal(startsHome("#/overview", old, now, true), false);
+  assert.equal(startsHome("#/sessions", recent, now, false), false, "back to an open tab after 5 min = stay");
+  assert.equal(startsHome("#/sessions", old, now, false), true, "back to an open tab after 2 hours = Overview");
+  assert.match(html, /if \(startsHome\(location\.hash, Number\(safeGet\("fg_last_seen"\)\) \|\| 0, Date\.now\(\), true\)\)/);
+});
+
+test("RULE phones: the ☰ menu AND a bottom bar Home, Calls, Retention, Ask, More (7 Dec no bar; audit 7 Dec + Sai 8 Dec 'fix everything': bar back)", () => {
+  assert.match(html, /<button class="ab-menu" onclick="toggleMobileMenu\(true\)"/);
+  assert.match(html, /\$\{renderTabbar\(visibleNav, screen, unmatched\)/);
+  assert.match(html, /const want = \["overview", "calls", "retention"\];/);
+  assert.doesNotMatch(html, /\.tabbar \{ display: none !important; \}/);
+});
+
+test("RULE Side week lists show where each person came from and their Straight weeks 1–7, not a fake 0 'last week' (Sai, 7 Dec)", () => {
+  assert.match(html, /<th>Came from<\/th><th>Straight weeks 1–7<\/th>\$\{first \? "" : `<th class="num">Min\. last week<\/th>`\}/);
+});
+
+test("RULE every name in a dashboard people list opens that learner (Sai, 7 Dec)", () => {
+  assert.match(html, /const dashName = x => `\$\{x\.learnerId != null && allowedScreens\(\)\.includes\("learner"\) \? `<a href="#\/learner\//);
+  const trends = fs.readFileSync(path.join(ROOT, "server", "trends.js"), "utf8");
+  assert.equal((trends.match(/learnerId: x\.p\.learnerId \?\? null/g) || []).length, 3, "every people list sends the learner id");
+});
+
+test("RULE phone menu: each flute holds its own pages; Setup once (Sai, 7 Dec)", () => {
+  assert.match(html, /onclick="openMenuFlute\('\$\{f\.phase\}'\)"/);
+  assert.match(html, /\$\{open \? `<div class="nt-pages">/);
+});
+
+test("RULE phones hide explanation text and extra controls until the eye is tapped (Sai, 7 Dec)", () => {
+  assert.match(html, /body:not\(\.notes-on\) \.card-subtitle/);
+  assert.match(html, /onclick="toggleNotes\(\)"/);
+  assert.match(html, /\.sess-tools:not\(\.open\) \.segmented, \.sess-tools:not\(\.open\) \.sess-chips \{ display: none; \}/);
+  assert.match(html, /@media \(min-width: 761px\) \{ \.sess-filter-btn \{ display: none !important; \} \}/);
+});
+
+test("RULE plain words on screen: no 'Solid / Okay / Slipping' (Sai, 7 Dec: simple words everywhere)", () => {
+  assert.match(html, /word: "Comes regularly"/);
+  assert.match(html, /word: "Comes sometimes"/);
+  assert.match(html, /word: "Rarely comes"/);
+  assert.doesNotMatch(html, /word: "Slipping"/);
+});
+
+test("RULE no 'repeat' tag: plain 'Doing again · <batch>' (Sai, 7 Dec)", () => {
+  assert.match(html, /const againTag = from =>/);
+  assert.doesNotMatch(html, /<span class="tag-soft"[^>]*>repeat<\/span>/);
+});
+
+test("RULE a Check names score of 80%+ clearly ahead of the next learner is approved; an exact tie stays (Sai, 7 Dec)", () => {
+  const L = [
+    { id: 11, name: "Navin Kumar", email: "navinkumar.99@example.com", phone: "+91 90000 00011" },
+    { id: 12, name: "Navin Kumar", email: "nk.music@example.com", phone: "+91 90000 00012" },
+    { id: 13, name: "Devesh Singh", email: "deveshsingh@example.com", phone: "+91 90000 00013" },
+    { id: 14, name: "Devesh Singh", email: "singh.devesh@example.com", phone: "+91 90000 00014" }
+  ];
+  const idx = buildLearnerIndex(L), links = new Map();
+  const won = resolveIdentity({ name: "Navin Kumar", email: "navinkumar.in@example.org" }, idx, links);
+  assert.equal(won.learnerId, 11, "name 100% + email letters 80%+, the other Navin Kumar far behind");
+  assert.equal(resolveIdentity({ name: "Devesh Singh", email: "devesh.singh.flute@example.org" }, idx, links).learnerId, null);
+});
+
+test("RULE Check names shows 80%+ only when the email really is 80%+ the same; a shared surname is not a match (7 Dec)", () => {
+  const L = [{ id: 21, name: "Devesh Singh", email: "devenpsingh@example.com" }, { id: 22, name: "Devesh Singh", email: "hdsingh92@example.com" }];
+  const s = suggestLearners({ name: "Devesh Singh", email: "devesh.s.singh05@example.com" }, L);
+  assert.ok(s.length && s.every(x => x.confidence < 80), s.map(x => x.confidence).join("/"));
+  assert.equal(resolveIdentity({ name: "Devesh Singh", email: "devesh.s.singh05@example.com" }, buildLearnerIndex(L), new Map()).learnerId, null);
+});
+
+test("RULE phones: the Side week list is cards with minutes, where they came from and Straight weeks (Sai, 7 Dec)", () => {
+  assert.match(html, /<div class="pp-list" role="list">/);
+  assert.match(html, /<span class="pp-weeks">\$\{dots\(o\)\} Straight weeks<\/span>/);
+});
+
+test("RULE someone who never came shows 'Not come yet', never 'Rarely comes' (Sai, 7 Dec)", () => {
+  assert.match(html, /if \(weeks === 0 \|\| \(weeks == null && n === 0\)\) return \{ key: "None", word: "Not come yet"/);
+  assert.match(html, /regularityChip\(l\.regularityScore, l\.weeksAttended(, l\.heldWeeks)?\)/);
+});
+
+test("RULE the email-typo count is this batch's paid learners (and region), and the chip opens who they are (Sai, 7 Dec)", () => {
+  const store = fs.readFileSync(path.join(ROOT, "server", "store.js"), "utf8");
+  assert.match(store, /function typoLearners\(m, region\) \{\s*return m\.learners\.filter\(/);
+  assert.match(store, /const typoEmails = typoLearners\(m, region\)\.length;/);
+  assert.match(html, /onclick="pickDashTypo\(\)"/);
+});
+
+test("RULE 'Paid, never came' says it right for someone doing it again: they came in their earlier batch (Sai, 7 Dec)", () => {
+  const model = fs.readFileSync(path.join(ROOT, "server", "model.js"), "utf8");
+  assert.match(model, /r\.repeatOf \? `Came last batch \(\$\{fmtShortDate\(r\.repeatOf\)/);
+  assert.doesNotMatch(model, /"Paid, never joined a class on Zoom\."/);
+});
+
+test("RULE no '100 Comes regularly' after one week: it says 'First week' (Sai, 7 Dec)", () => {
+  assert.match(html, /if \(held != null && held <= 1\) return \{ key: "First", word: "First week"/);
+  assert.match(html, /regularityChip\(l\.regularityScore, l\.weeksAttended, l\.heldWeeks\)/);
+});
+
+test("RULE the 'Paid, never came' list says it once: no 'Doing again' tag, no 'Not come yet' chip, no 'last came Never' (Sai, 7 Dec)", () => {
+  assert.equal((html.match(/false \/\* Sai, 7 Dec: no "Doing again" tag on call lists, nobody asked \*\/ \?/g) || []).length, 2, "no tag on call-list rows (table and phone)");
+  // 8 Dec: the same for both halves of the old list (3a never came, 3b came before)
+  assert.match(html, /\$\{\["never_started", "came_before"\]\.includes\(activeTab\.id\) \? "" : regularityChip\(/);
+  assert.match(html, /\$\{\["never_started", "came_before"\]\.includes\(activeTab\.id\) \? \(l\.paymentDate \? ` · paid/);
+});
+
+
+// ---- 8 Dec, "fix everything" from the audit PDF ----
+
+test("RULE Overview starts with Today: left before 45 min, paid not seen (3a + 3b), names to check with the owner, Start calling (audit 7 Dec U2)", () => {
+  // Sai, 8 Dec: the data status chips (Zoom, TagMango, names to check, email typos, Sync, PDF) sit on top, then Today, then the flutes
+  assert.ok(html.includes("el.innerHTML = html + dashHeadHtml(boot) + dashTodayHtml(boot, res.data, viewToggle) + dashboardHtml(meta, boot, res.data);"));
+  assert.match(html, /tile\(n\("never_started"\) \+ n\("came_before"\), "paid, not seen yet"/);
+  assert.match(html, /own && own\.name \? `Owner: /);
+});
+
+test("RULE a Brief view for Harsh: 3 numbers, 3 things to do, 1 chart (audit 7 Dec)", () => {
+  assert.match(html, /onclick="setOverviewBrief\(\)"/);
+  assert.match(html, /\.filter\(Boolean\)\.slice\(0, 3\);/);
+  assert.match(html, /<h2>This week in 60 seconds<\/h2>/);
+});
+
+test("RULE Simple view is plain sentences per flute, Side counts its own group only (audit 7 Dec U5)", () => {
+  assert.match(html, /paid learners came \(\$\{fmtPct\(c, x\.paid\)\}\)\$\{side \? ", this group only" : ""\}\./);
+  assert.match(html, /<h3>To do today<\/h3>/);
+});
+
+test("RULE Diamond: a table with a box to pick who to invite; before anyone qualifies, the people on track (audit 7 Dec U6)", () => {
+  const { b } = build({ regularMinMinutes: 60, regularStreakWeeks: 3 });
+  assert.ok(Array.isArray(b.lists.diamondOnTrack));
+  for (const r of b.lists.diamondOnTrack) assert.ok(!r.isRegular && r.regularRunNow === r.regularHeld && r.regularRunNow > 0);
+  assert.match(html, /onchange="diamondPick\(/);
+  assert.match(html, /t\.onTrack \? 0 : t\.totalBeforeLimit/, "on-track people are not counted as Showcase");
+});
+
+test("RULE Check names shows Zoom and learner side by side, and 'Confirm all 90%+' only for one clear learner (audit 7 Dec item 8)", () => {
+  assert.match(html, /<span class="rv-k">Zoom<\/span>/);
+  assert.match(html, /<span class="rv-k">Learner<\/span>/);
+  assert.match(html, /if \(!top \|\| \(top\.confidence \|\| 0\) < 90 \|\| top\.sameName\) return null;/);
+  assert.match(html, /if \(sg\[1\] && \(sg\[1\]\.confidence \|\| 0\) >= top\.confidence - 10\) return null;/);
+});
+
+test("RULE WhatsApp by list: every call list has its own Send, nothing automatic (audit 7 Dec)", () => {
+  assert.match(html, /const NUDGE_LIST_KEYS = \["just_slipped", "slipping", "never_started", "came_before", "dropped_class", "early_drop", "paid_after_start", "steady"\];/);
+  assert.match(html, /WhatsApp this list<\/button>/);
+});
+
+test("RULE screen text follows the sync interval, never a fixed 'hourly' (8 Dec: agent37 syncs every 30 min)", () => {
+  assert.doesNotMatch(html, /hourly/i);
+  assert.match(html, /function syncEvery\(boot\)/);
+  assert.match(html, /the automatic sync does this \$\{syncEvery\(boot\)\.every\}/);
+  assert.match(html, /up to \$\{syncEvery\(boot\)\.span\}/);
+});
+
+test("RULE Diamond Showcase = 3+ Sunday Hackathon sessions in a row, 60+ min each (audit 7 Dec p.4; Sai, 8 Dec: go with it)", () => {
+  assert.equal(DEFAULT_RULES.regularStreakWeeks, 3);
+  assert.equal(DEFAULT_RULES.regularMinMinutes, 60);
+});
+
+test("RULE Setup › Messages opens the WhatsApp card, no locked 'Coming soon' chip (QA 8 Dec)", () => {
+  assert.doesNotMatch(html, /Coming soon\. Calls first, messages next\./);
+  assert.match(html, /onclick="openWhatsAppSetup\(\)"/);
+  assert.match(html, /function openWhatsAppSetup\(\)/);
+  assert.match(html, /<section class="card" id="whatsapp">/);
+});
+
+test("RULE the Overview PDF prints the whole page, not one cut-off screen (QA 8 Dec: 1 page → 3)", () => {
+  const print = html.slice(html.indexOf("@media print {"), html.indexOf("@media print {") + 1200);
+  assert.match(print, /html, body, \.app-shell, \.main-column, \.content-area \{ height: auto !important; min-height: 0 !important; overflow: visible !important; \}/);
+  assert.match(print, /\.tabbar/);
+});

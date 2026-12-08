@@ -10,8 +10,9 @@ import { syncZoom } from "./sync.js";
 import { handleWebhook, importCsv, registerWebhooks, pullLearners, syncSubscribers } from "./tagmango.js";
 import { normEmail, phoneKey } from "./match.js";
 import { weekday } from "./time.js";
-import { SLOTS, CALL_LISTS, DEFAULT_RULES } from "./model.js";
+import { SLOTS, CALL_LISTS, DEFAULT_RULES, WEEKS } from "./model.js";
 import { aiRoutes } from "./ai-routes.js";
+import * as nudge from "./nudge.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADMIN = requireRole("Admin");
@@ -216,7 +217,76 @@ export function createApp() {
     if (!out) return res.status(404).json({ error: "Batch not found" });
     res.json(out);
   }));
-  app.get("/api/batches/:id/sessions", ADMIN, withBatch((req, res, m) => res.json({ sessions: m.sessions })));
+  // Harsh's dashboard (3 Dec): raw attendance trend of every hackathon (joined Zoom at all, paid or not)
+  const trendOpts = qs => ({
+    flute: qs.flute === "side" ? "side" : "straight",
+    type: ["learning", "practice", "qa", "any"].includes(qs.type) ? qs.type : "learning",
+    region: ["India", "Overseas"].includes(qs.region) ? qs.region : "All"
+  });
+  app.get("/api/trends", requireRole("Admin", "Viewer"), h(async (req, res) => res.json(await store.trends(trendOpts(req.query)))));
+  // Who is behind a weekly-movement number (names and phones: for the callers)
+  app.get("/api/batches/:id/trend-people", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const week = Number.parseInt(req.query.week, 10);
+    const bucket = ["came", "retained", "firstTime", "returning", "lost"].includes(req.query.bucket) ? req.query.bucket : null;
+    if (!(week >= 1 && week <= WEEKS) || !bucket) return res.status(400).json({ error: `week 1–${WEEKS} and bucket are required` });
+    const people = await store.trendPeople(Number(req.params.id), { ...trendOpts(req.query), week, bucket });
+    if (!people) return res.status(404).json({ error: "Batch not found" });
+    res.json({ people });
+  }));
+  app.get("/api/batches/:id/health", requireRole("Admin", "Viewer"), h(async (req, res) => {
+    const out = await store.health(Number(req.params.id), trendOpts(req.query).region);
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    res.json(out);
+  }));
+  // Inside one class: who was in the room at a minute, or who left during a drop (names and phones: for the callers)
+  app.get("/api/sessions/:id/room", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const n = k => (req.query[k] != null && /^\d+$/.test(String(req.query[k])) ? Number(req.query[k]) : null);
+    const at = n("at"), from = n("from"), to = n("to");
+    if (at == null && (from == null || to == null || to <= from)) return res.status(400).json({ error: "at, or from and to, are required" });
+    const out = await store.roomPeople(req.params.id, { at, from, to });
+    if (!out) return res.status(404).json({ error: "Session not found" });
+    res.json(out);
+  }));
+  app.get("/api/batches/:id/week1-risk", requireRole("Admin", "Viewer"), h(async (req, res) => {
+    const out = await store.weekOneRiskOf(Number(req.params.id), trendOpts(req.query).region);
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    res.json(out);
+  }));
+  app.get("/api/batches/:id/week1-risk-people", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const people = await store.weekOneRiskPeopleOf(Number(req.params.id), trendOpts(req.query).region);
+    if (!people) return res.status(404).json({ error: "Batch not found" });
+    res.json({ people });
+  }));
+  app.get("/api/batches/:id/typo-emails", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const people = await store.typoPeopleOf(Number(req.params.id), trendOpts(req.query).region);
+    if (!people) return res.status(404).json({ error: "Batch not found" });
+    res.json({ people });
+  }));
+  app.get("/api/batches/:id/engagement", requireRole("Admin", "Viewer"), h(async (req, res) => {
+    const out = await store.engagementOf(Number(req.params.id), req.query.flute === "side" ? "side" : "straight", trendOpts(req.query).region);
+    if (!out) return res.status(404).json({ error: "Batch not found" });
+    res.json(out);
+  }));
+  // Where the people at a Phase 2 class came from (Kundan, 6 Dec). Counts for Admin and Viewer; names and
+  // phones only for the roles that call (Admin, Team member).
+  app.get("/api/batches/:id/side-origin", requireRole("Admin", "Viewer", "Team member"), h(async (req, res) => {
+    const week = Number.parseInt(req.query.week, 10);
+    const withPeople = req.query.people === "1" && ["Admin", "Team member"].includes(req.user.role);
+    if (req.query.people === "1" && !withPeople) return res.status(403).json({ error: "Your role can't see names" });
+    if (req.query.people !== "1" && req.user.role === "Team member") return res.status(403).json({ error: "Not allowed" });
+    const opts = { ...trendOpts(req.query), week: week >= 1 && week <= WEEKS ? week : null };
+    const out = await store.sideOriginOf(Number(req.params.id), opts, withPeople);
+    res.json({ origin: out });
+  }));
+  app.get("/api/batches/:id/engagement-people", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const level = ["core", "engaged", "active", "light"].includes(req.query.level) ? req.query.level : null;
+    const sessions = Number.parseInt(req.query.sessions, 10) || null;
+    if (!level && !sessions) return res.status(400).json({ error: "level or sessions is required" });
+    const people = await store.engagementPeopleOf(Number(req.params.id), { flute: req.query.flute === "side" ? "side" : "straight", level, sessions, region: trendOpts(req.query).region });
+    if (!people) return res.status(404).json({ error: "Batch not found" });
+    res.json({ people });
+  }));
+  app.get("/api/batches/:id/sessions", ADMIN, withBatch((req, res, m) => res.json({ sessions: store.sessionsForRegion(m, req.query.region) })));
   app.get("/api/sessions/:id", ADMIN, h(async (req, res) => {
     const s = await store.sessionDetail(req.params.id);
     if (!s) return res.status(404).json({ error: "Session not found" });
@@ -250,6 +320,10 @@ export function createApp() {
     if (qs.region === "Unknown") where.push(`${REGION_SQL} IS NULL`);
     if (realDate(String(qs.paidFrom || ""))) add(`l.payment_date >= ?::date`, qs.paidFrom);
     if (realDate(String(qs.paidTo || ""))) add(`l.payment_date <= ?::date`, qs.paidTo);
+    // Staff and test buyers (audit 7 Dec): hidden by default, like every other count; "only" lists them, "all" shows everyone
+    const staffMode = ["only", "all"].includes(qs.staff) ? qs.staff : "hide";
+    const staffIds = (await store.staffPeople()).map(x => x.id);
+    if (staffMode !== "all") add(`${staffMode === "hide" ? "NOT " : ""}(l.id = ANY(?::int[]))`, staffIds);
     if (qs.called === "yes") where.push(`EXISTS (SELECT 1 FROM call_logs c WHERE c.learner_id = l.id)`);
     if (qs.called === "no") where.push(`NOT EXISTS (SELECT 1 FROM call_logs c WHERE c.learner_id = l.id)`);
     // In / not in the chosen batch (from its roster). Filtering needs the batch built; just showing the
@@ -274,8 +348,19 @@ export function createApp() {
               ${REGION_SQL} AS region,
               (SELECT count(*)::int FROM call_logs c WHERE c.learner_id = l.id) AS "callCount"
          FROM learners l ${w} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params);
-    res.json({ total, limit, offset, batchInfo: !!model, rows: rows.map(r => ({ ...r, batchPhase: phaseOf.get(r.id) || null, batchType: typeOf.get(r.id) || null })) });
+    const staffSet = new Set(staffIds);
+    res.json({ total, limit, offset, batchInfo: !!model, staffCount: staffIds.length, rows: rows.map(r => ({ ...r, staff: staffSet.has(r.id), batchPhase: phaseOf.get(r.id) || null, batchType: typeOf.get(r.id) || null })) });
   }));
+  // Mark / unmark a learner as staff or test (true / false), or back to the automatic rule (null). Admin only.
+  app.post("/api/learners/:id/staff", ADMIN, h(async (req, res) => {
+    const id = idOf(req.params.id);
+    if (id == null || !(await q1(`SELECT id FROM learners WHERE id = $1`, [id]))) return res.status(404).json({ error: "Learner not found" });
+    const v = req.body?.staff;
+    if (!(v === true || v === false || v === null)) return res.status(400).json({ error: "staff must be true, false or null" });
+    await store.setStaff(id, v);
+    res.json({ ok: true, staff: v });
+  }));
+  app.get("/api/staff", ADMIN, h(async (req, res) => res.json({ people: await store.staffPeople() })));
   app.get("/api/learners/:id", ADMIN, h(async (req, res) => {
     const p = await store.learnerProfile(Number(req.params.id), Number(req.query.batchId));
     if (!p) return res.status(404).json({ error: "Learner not found" });
@@ -283,7 +368,8 @@ export function createApp() {
   }));
   app.get("/api/batches/:id/journey", requireRole("Admin", "Viewer"), h(async (req, res) => {
     // ?flute=side: this batch's Phase 2 people with all 14 weeks; default: the group that started here
-    const out = req.query.flute === "side" ? await store.sideJourney(Number(req.params.id)) : await store.journey(Number(req.params.id));
+    const region = ["India", "Overseas"].includes(req.query.region) ? req.query.region : "All";
+    const out = req.query.flute === "side" ? await store.sideJourney(Number(req.params.id), region) : await store.journey(Number(req.params.id), region);
     if (!out) return res.status(404).json({ error: "Batch not found" });
     res.json(out);
   }));
@@ -306,7 +392,14 @@ export function createApp() {
     const dueLearners = due.length ? await q(`SELECT id, name, phone, email FROM learners WHERE id = ANY($1)`, [due.map(c => c.learnerId)]) : [];
     const followUpsDue = dueLearners.map(l => ({ ...l, followUp: due.find(c => c.learnerId === l.id).followUp }))
       .sort((a, b) => a.followUp.localeCompare(b.followUp));
-    res.json({ ...out, today, followUpsDue, calls: Object.fromEntries(calls.map(c => [c.learnerId, c])) });
+    // Latest WhatsApp nudge per learner, so callers see who already got the message
+    const nudged = await q(
+      `SELECT DISTINCT ON (learner_id) learner_id AS "learnerId", status, for_sunday::text AS "forSunday", coalesce(sent_at, created_at) AS "at"
+         FROM nudges WHERE status <> 'sending' ORDER BY learner_id, created_at DESC`);
+    // Callers (audit 7 Dec: 1,683 calls in one pile, no owner): the active team members. The page splits each list
+    // between them by learner id, so everyone keeps the same people from day to day.
+    const callers = await q(`SELECT id, name FROM users WHERE active AND role = 'Team member' ORDER BY id`);
+    res.json({ ...out, today, followUpsDue, callers, calls: Object.fromEntries(calls.map(c => [c.learnerId, c])), nudges: Object.fromEntries(nudged.map(n => [n.learnerId, n])) });
   }));
 
   // ---------- Call outcomes (a person calls; the reason is logged; attendance is never rewritten) ----------
@@ -350,6 +443,60 @@ export function createApp() {
     }
     res.json({ id: row.id });
   }));
+  // ---------- WhatsApp nudges (2 Dec): AiSensy template to call list 1, only when someone presses Send ----------
+  // What would go out now: who is ready, who is left out and why, and the message as the learner reads it
+  const nudgePlan = async (batchId, list) => {
+    if (!nudge.NUDGE_LISTS.includes(list)) throw bad("WhatsApp messages go to the call lists only");
+    const lists = await store.lists(batchId);
+    if (!lists) throw bad("Batch not found", 404);
+    const settings = nudge.segmentSettings(await nudge.getNudgeSettings(), list);
+    const sunday = nudge.nudgeSunday(await store.today());
+    // A send that never finished (server stopped mid-way) frees the learner again after 10 minutes
+    await q(`UPDATE nudges SET status = 'failed', error = 'Stopped before AiSensy answered' WHERE status = 'sending' AND created_at < now() - interval '10 minutes'`);
+    const plan = nudge.planNudges((lists.callLists || {})[list] || [], { settings, sentIds: await nudge.sentThisSunday(sunday), dncKeys: await nudge.dncKeySet() });
+    return { settings, sunday, plan };
+  };
+  app.get("/api/batches/:id/nudges/preview", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const batchId = idOf(req.params.id);
+    if (batchId == null) throw bad("Batch not found", 404);
+    const { settings, sunday, plan } = await nudgePlan(batchId, String(req.query.list || ""));
+    const sample = plan.ready[0];
+    res.json({
+      ...nudge.nudgeStatus(settings), campaignName: settings.campaignName, forSunday: sunday,
+      ready: plan.ready.map(({ id, name, phone, phase }) => ({ id, name, phone, phase })), skipped: plan.skipped,
+      sample: sample ? nudge.fillMessage(settings.message, sample.name, sample.link) : null
+    });
+  }));
+  app.post("/api/batches/:id/nudges/send", requireRole("Admin", "Team member"), h(async (req, res) => {
+    const batchId = idOf(req.params.id);
+    if (batchId == null) throw bad("Batch not found", 404);
+    const b = req.body || {};
+    const { settings, sunday, plan } = await nudgePlan(batchId, String(b.list || ""));
+    if (!nudge.nudgeStatus(settings).connected) throw bad("WhatsApp is not connected for this list yet: add the AiSensy key and this list's template name in Setup", 409);
+    // Only the people the sender saw on the confirm screen (and still ready now): never more
+    const wanted = new Set((Array.isArray(b.learnerIds) ? b.learnerIds : []).map(idOf).filter(Boolean));
+    const ready = plan.ready.filter(p => wanted.has(p.id));
+    if (!ready.length) throw bad("Nobody left to message: they were already nudged for this Sunday or are not on the list any more");
+    const out = await nudge.sendNudges(ready, { batchId, callList: b.list, sunday, settings, user: req.user, apiKey: process.env.AISENSY_API_KEY });
+    res.json({ ...out, forSunday: sunday, notSent: wanted.size - ready.length });
+  }));
+  // One test message to a number the admin types (their own), to check the template before a real send
+  app.post("/api/nudges/test", ADMIN, h(async (req, res) => {
+    const settings = await nudge.getNudgeSettings();
+    if (!nudge.nudgeStatus(settings).connected) throw bad("Add the AiSensy key and template name first", 409);
+    const to = nudge.waNumber(req.body?.phone);
+    if (!to) throw bad("Type a WhatsApp number with country code, e.g. +91 98xxxxxxxx");
+    const link = settings.linkStraight || settings.linkSide;
+    if (!link) throw bad("Add a class link first");
+    const r = await nudge.sendAisensy({ apiKey: process.env.AISENSY_API_KEY, campaignName: settings.campaignName, to, name: req.user.name || "Test", params: [nudge.firstName(req.user.name || "Test"), link] });
+    if (!r.ok) throw bad(`AiSensy said: ${r.error}`, 502);
+    res.json({ ok: true });
+  }));
+  app.put("/api/settings/nudge", ADMIN, h(async (req, res) => {
+    const settings = await nudge.saveNudgeSettings(req.body || {});
+    res.json({ nudge: { ...settings, ...nudge.nudgeStatus(settings) } });
+  }));
+
   // ---------- Lead journey: touches marked by hand + calls + Zoom sessions, with counts ----------
   const ACTIVITY_ACTIONS = {
     whatsapp: ["Sent a message", "They replied", "They wrote to us"],
@@ -379,12 +526,15 @@ export function createApp() {
     if (!learner) throw bad("Learner not found", 404);
     const calls = await q(`SELECT id, outcome, reason, follow_up::text AS "followUp", note, caller_name AS "by", called_at AS "at" FROM call_logs WHERE learner_id = $1`, [id]);
     const acts = await q(`SELECT id, channel, action, note, by_name AS "by", created_at AS "at" FROM activity_logs WHERE learner_id = $1`, [id]);
+    const nudges = await q(`SELECT status, error, link, call_list AS "callList", for_sunday::text AS "forSunday", by_name AS "by", coalesce(sent_at, created_at) AS "at" FROM nudges WHERE learner_id = $1 AND status <> 'sending'`, [id]);
+    // Which list's message it was (8 Dec: every call list can send its own template)
+    const nudgeTitle = x => (!x.callList || x.callList === "just_slipped" ? "WhatsApp: nudge sent (missed Sunday)" : `WhatsApp sent (${CALL_LISTS.find(l => l.key === x.callList)?.label || x.callList})`);
     const sessions = await store.learnerSessions(id);
     const life = await store.learnerLifeEvents(id);
     const cnt = (ch, a) => acts.filter(x => x.channel === ch && (!a || x.action === a)).length;
     const counts = {
       calls: calls.length,
-      whatsapp: cnt("whatsapp"),
+      whatsapp: cnt("whatsapp") + nudges.filter(n => n.status === "sent").length,
       emailsSent: cnt("email", "Sent an email"), emailsOpened: cnt("email", "They opened it"), emailsClicked: cnt("email", "They clicked a link"), emailsReplied: cnt("email", "They replied"),
       meetings: cnt("meeting"), notes: cnt("note"),
       sessions: sessions.filter(s => s.came).length,
@@ -394,6 +544,7 @@ export function createApp() {
     const items = [
       ...calls.map(x => ({ kind: "call", at: new Date(x.at).toISOString(), title: `Call: ${x.outcome}`, detail: [x.reason, x.followUp ? `follow up ${x.followUp}` : null].filter(Boolean).join(" · "), note: x.note, by: x.by })),
       ...acts.map(x => ({ kind: x.channel, at: new Date(x.at).toISOString(), title: x.channel === "note" ? "Note" : `${{ whatsapp: "WhatsApp", email: "Email", meeting: "Meeting" }[x.channel]}: ${x.action}`, note: x.note, by: x.by })),
+      ...nudges.map(x => ({ kind: "whatsapp", at: new Date(x.at).toISOString(), title: x.status === "sent" ? nudgeTitle(x) : "WhatsApp: nudge failed", detail: x.status === "sent" ? `for Sunday ${x.forSunday} · ${x.link}` : x.error, by: x.by })),
       ...life,
       ...sessions.map(s => ({ kind: "session", at: new Date(`${s.date}T${/^\d{1,2}:\d{2}$/.test(s.startTime || "") ? s.startTime.padStart(5, "0") : "00:00"}:00+05:30`).toISOString(), title: `${s.came ? "Came to" : "Joined"} ${s.type}, week ${s.week}`, detail: `${s.minutes} min · ${s.batch} batch`, came: s.came }))
     ].sort((a, b) => b.at.localeCompare(a.at));
@@ -403,7 +554,20 @@ export function createApp() {
   app.get("/api/batches/:id/review", ADMIN, h(async (req, res) => {
     const items = await store.reviewItems(Number(req.params.id));
     if (!items) return res.status(404).json({ error: "Batch not found" });
-    res.json({ items, fuzzyLinks: await store.fuzzyLinks(Number(req.params.id)) });
+    // Audit 7 Dec: the queue needs an owner, a due date and a "12 of 39 done" line
+    const owner = (await q1(`SELECT value FROM settings WHERE key = 'review_owner'`))?.value || null;
+    const today = await store.today();
+    const doneToday = (await q1(`SELECT count(*)::int AS n FROM identity_links WHERE (decided_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date`, [today])).n;
+    res.json({ items, fuzzyLinks: await store.fuzzyLinks(Number(req.params.id)), owner: typeof owner === "string" ? JSON.parse(owner) : owner, doneToday });
+  }));
+  // Who clears Check names, and by when (Admin)
+  app.put("/api/review-owner", ADMIN, h(async (req, res) => {
+    const name = String(req.body?.name || "").trim().slice(0, 80), due = String(req.body?.due || "").trim();
+    if (due && !realDate(due)) return res.status(400).json({ error: "due must be a date (YYYY-MM-DD)" });
+    const value = name || due ? { name, due } : null;
+    if (value) await q(`INSERT INTO settings (key, value) VALUES ('review_owner', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(value)]);
+    else await q(`DELETE FROM settings WHERE key = 'review_owner'`);
+    res.json({ ok: true, owner: value });
   }));
   app.get("/api/sync", ADMIN, h(async (req, res) => {
     res.json({ sources: await store.syncSources(), alerts: await store.alerts(await store.defaultBatchId()), logs: await store.syncLogs() });
@@ -420,6 +584,15 @@ export function createApp() {
     const lastEvent = await q1(`SELECT max(received_at) AS t FROM tagmango_events`);
     res.json({
       rules: await store.getRules(),
+      nudge: await (async () => {
+        const s = await nudge.getNudgeSettings();
+        // Per list: its template name, its words (or the suggested words) and whether it can be sent
+        const bySegment = Object.fromEntries(nudge.NUDGE_LISTS.filter(k => k !== "just_slipped").map(k => {
+          const x = nudge.segmentSettings(s, k);
+          return [k, { campaignName: x.campaignName, message: (s.segments[k] || {}).message || "", suggested: nudge.SEGMENT_MESSAGES[k], connected: nudge.nudgeStatus(x).connected }];
+        }));
+        return { ...s, ...nudge.nudgeStatus(s), bySegment };
+      })(),
       batches: batches.map(b => ({ ...b, status: summaries.get(b.id)?.status, meetings: meetings.filter(m => m.batchId === b.id) })),
       zoomAccounts: loadZoomAccounts().map(({ key, label, connected }) => ({ key, label, connected })),
       team: await q(`SELECT id, name, email, role, active FROM users ORDER BY id`),
@@ -620,7 +793,8 @@ export function createApp() {
 
   app.use("/api", aiRoutes()); // AI assistant + retention detail (server/ai-routes.js)
   app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
-  app.use(express.static(path.join(ROOT, "public"), { index: "index.html" }));
+  // The page itself is always re-checked, so a new deploy shows at once (images and the mascot can be cached)
+  app.use(express.static(path.join(ROOT, "public"), { index: "index.html", setHeaders: (res, file) => { if (file.endsWith(".html")) res.set("Cache-Control", "no-cache"); } }));
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {

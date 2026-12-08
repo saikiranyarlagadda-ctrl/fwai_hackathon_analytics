@@ -55,9 +55,10 @@ test("ui: Coming soon modules are plain, non-clickable items with a 'Coming soon
   assert.match(html, /\.soon-item \.nav-icon, \.soon-item \.nav-label \{ filter: blur/);
 });
 
-test("ui: Call list opens on list 1 'Just slipped', and every list explains itself in bullets + 'What this tells you'", () => {
+test("ui: Call list opens on the first list with people, and every list explains itself in bullets + 'What this tells you'", () => {
   assert.match(script, /listsTab: "just_slipped",/);
-  assert.match(script, /go: "openListTab\('just_slipped'\)"/);
+  assert.match(script, /go: "openListTab\(null\)"/);
+  assert.match(script, /if \(!state\.listsTabChosen\) \{/);
   assert.match(script, /<h4>How this list is built<\/h4>/);
   assert.match(script, /<h4>What this tells you<\/h4>/);
   assert.doesNotMatch(script, /id: "all_leads"/, "the All leads pile is gone (review 1 Dec)");
@@ -113,14 +114,14 @@ test("ui: the learner page drops the join/leave timelines, batch history and Zoo
 
 test("ui: lead journey and batch journey never share a cache key (learner 1 is not batch 1)", () => {
   assert.match(script, /const key = "leadjourney:" \+ id;/);
-  assert.match(script, /const k = side \? `journey:\$\{id\}:side` : "journey:" \+ id;/);
+  assert.match(script, /const k = `journey:\$\{id\}:\$\{side \? "side" : "straight"\}:\$\{state\.region\}`;/);
 });
 
 test("ui: Retention shows the 6 Gold Hackathon weeks, with week detail on hover", () => {
   assert.match(script, /const PROGRAM_WEEKS = 6;/);
   assert.match(script, /const n = side \? 2 \* PROGRAM_WEEKS : PROGRAM_WEEKS;/);
   assert.match(script, /retention-detail\?flute=\$\{fl\}/);
-  assert.match(script, /journey\$\{side \? "\?flute=side" : ""\}/); // Phase 2 = this batch's Phase 2 people
+  assert.match(script, /journey\?region=\$\{reg\}\$\{side \? "&flute=side" : ""\}/); // Phase 2 = this batch's Phase 2 people
   for (const row of ["Came", "New this week", "Came back", "Unique so far", "Came every week so far"]) assert.match(script, new RegExp(`row\\("${row}"`));
   assert.match(script, /Came to all of/);
 });
@@ -186,7 +187,10 @@ test("ui: the summary line reads plainly from the week numbers", () => {
   assert.match(html, /Week 1: <b>970<\/b> came\. Latest week \(W2\): <b>768<\/b> came, 142 new this week\./);
   // Review 2 Dec: with the paid count, each line says what % of the paid learners came
   assert.match(retSummaryHtml(weeks, false, 1000), /Week 1: <b>970<\/b> came \(97% of 1,000 paid\)\. Latest week \(W2\): <b>768<\/b> came \(77% of 1,000 paid\), 142 new this week\./);
-  assert.match(html, /<b>1,112<\/b> different people came at least once · <b>626<\/b> never missed a week\./);
+  // Audit 7 Dec: "came at least once / never missed a week" says nothing before week 3, so it is hidden until then
+  assert.doesNotMatch(html, /never missed a week/);
+  const w3 = [...weeks.slice(0, 2), { week: 3, held: true, attended: 700, newThisWeek: 40, cumulativeUnique: 1152, allSoFar: 560 }];
+  assert.match(retSummaryHtml(w3, false), /<b>1,152<\/b> different people came at least once · <b>560<\/b> never missed a week\./);
   assert.equal(retSummaryHtml([{ week: 1, held: false }], false), "");
 });
 
@@ -261,7 +265,7 @@ test("ui (2 Dec): the week box on the Retention graph waits 1 second before clos
 test("ui (review 2 Dec): Overview graph is % of paid; call lists start with Priority calls", () => {
   assert.match(script, /Who came each week \(% of paid learners\)/);
   assert.match(script, /line\("Gold Hackathon \(% of paid, any session\)", agg\.p1, "weeklyAnyAttended"/);
-  assert.match(script, /const PRIORITY_CALL_KEYS = \["just_slipped", "slipping", "dropped_class"\];/);
+  assert.match(script, /const PRIORITY_CALL_KEYS = \["just_slipped", "slipping", "never_started", "came_before", "dropped_class"\];/);
   assert.match(script, /\{ label: "Priority calls: call first", ids: PRIORITY_CALL_KEYS \}/);
 });
 

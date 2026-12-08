@@ -61,11 +61,11 @@ before(async () => {
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_MODEL;
   await initDb({ dataDir: ":memory:" });
-  await ensureFirstAdmin({ ADMIN_EMAIL: "harsh@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Harsh Dave" });
+  await ensureFirstAdmin({ ADMIN_EMAIL: "admin@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Asha Admin" });
   server = createApp().listen(0);
   await new Promise(r => server.once("listening", r));
   base = `http://127.0.0.1:${server.address().port}`;
-  admin = await loginAs("harsh@example.com", "admin-pass-1");
+  admin = await loginAs("admin@example.com", "admin-pass-1");
   assert.equal((await call("POST", "/api/users", { name: "Vera Viewer", email: "viewer@example.com", role: "Viewer", password: "viewer-pass" })).status, 200);
   assert.equal((await call("POST", "/api/users", { name: "Tara Team", email: "team@example.com", role: "Team member", password: "team-pass-1" })).status, 200);
   viewer = await loginAs("viewer@example.com", "viewer-pass");
@@ -136,7 +136,7 @@ test("retention-detail straight: weeks 1–7 of this batch's Phase 1 group, refu
   assert.equal(d.batchId, ids.cur);
   assert.equal(d.flute, "straight");
   assert.match(d.fluteLabel, /Gold Hackathon/);
-  assert.match(d.definition, /20\+ minutes/);
+  assert.match(d.definition, /1\+ minutes/);
   assert.equal(d.cohort.batchId, ids.cur);
   assert.equal(d.learners, 4);
   assert.equal(d.weeks.length, 7);
@@ -164,20 +164,20 @@ test("retention-detail side: this batch's Phase 2 people, all 14 weeks (1–7 = 
   assert.equal(d.flute, "side");
   assert.equal(d.cohort.batchId, ids.cur);
   assert.equal(d.cohort.straightBatchId, ids.prev);
-  assert.equal(d.learners, 2); // b1 and b2 are in Phase 2 now; b3 only came to the earlier batch
+  assert.equal(d.learners, 3); // the whole earlier Straight group: b1 and b2 came to Side, b3 never did (still counted, 3 Dec)
   assert.equal(d.weeks.length, 14);
   const pick = w => [w.week, w.label, w.attended, w.newThisWeek, w.returning, w.cumulativeUnique, w.allSoFar];
-  // Straight weeks (previous batch): b1 every week, b2 weeks 1–2
+  // Straight weeks (previous batch): b1 every week, b2 weeks 1–2, b3 week 1
   assert.deepEqual(d.weeks.slice(0, 3).map(pick), [
-    [1, "W1", 2, 2, 0, 2, 2],
-    [2, "W2", 2, 0, 2, 2, 2],
-    [3, "W3", 1, 0, 1, 2, 1]
+    [1, "W1", 3, 3, 0, 3, 3],
+    [2, "W2", 2, 0, 2, 3, 2],
+    [3, "W3", 1, 0, 1, 3, 1]
   ]);
-  // Side weeks (this batch): b1 8,9,10 · b2 8,10 — nobody is "new" at week 8, both did Straight first
+  // Side weeks (this batch): b1 8,9,10 · b2 8,10 · b3 never — nobody is "new" at week 8, all did Straight first
   assert.deepEqual(d.weeks.slice(7, 10).map(pick), [
-    [8, "W8", 2, 0, 2, 2, 1],
-    [9, "W9", 1, 0, 1, 2, 1],
-    [10, "W10", 2, 0, 2, 2, 1]
+    [8, "W8", 2, 0, 2, 3, 1],
+    [9, "W9", 1, 0, 1, 3, 1],
+    [10, "W10", 2, 0, 2, 3, 1]
   ]);
   assert.equal(d.weeks[9].combos["W8+W10"], 2);
   assert.equal(d.weeks[9].combos["W9+W10"], 1);
@@ -258,7 +258,7 @@ test("chat: tool round trip — model asks week_query, server runs it, second ca
   assert.deepEqual(result.weeksCounted, ["W1", "W3"]);
   assert.equal(result.batch.id, ids.cur);
   assert.deepEqual(result.people.sort(), ["Asha Rao", "Bala Iyer"]); // Admin sees names
-  assert.match(result.definition, /20\+ minutes/);
+  assert.match(result.definition, /1\+ minutes/);
 });
 
 test("chat: week_query any / new / side flute numbers", async () => {
@@ -355,6 +355,12 @@ test("chat: Team member gets call-list tools only; analytics blocked", async () 
   assert.deepEqual(ov, { error: "not allowed for your role" });
   assert.equal(find.matches[0].name, "Asha Rao");
   assert.ok(counts.groups);
+  // QA 8 Dec: "how many should I call today?" was answered 0 (from follow-ups). Today's calls = lists 1–5, and a caller gets their share
+  const g = counts.groups, five = Object.keys(g).filter(k => /^(1|2|3a|3b|4|5)\./.test(k));
+  assert.equal(five.length, 6);
+  assert.equal(counts.todaysCalls, five.reduce((t, k) => t + g[k], 0));
+  assert.ok(counts.you && counts.you.callsADayPerCaller > 0 && counts.you.yourShareOfTodaysCalls <= counts.todaysCalls);
+  assert.equal(counts.you.toCallTodayByYou, Math.min(counts.you.yourShareOfTodaysCalls, counts.you.callsADayPerCaller));
   assert.deepEqual(r.json.tools.sort(), ["find_learner", "list_counts"]);
 });
 

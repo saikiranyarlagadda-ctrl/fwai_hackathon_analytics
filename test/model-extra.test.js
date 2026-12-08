@@ -39,7 +39,7 @@ const reg = (meetingId, n, extra = {}) => ({ meetingId, registrantId: `r${meetin
 function model(opts = {}) {
   return buildBatchModel({
     batch: BATCH, meetings: [M.lp1, M.pp1, M.lp2], instances: [], rows: [], registrants: [], learners: LEARNERS,
-    links: new Map(), dnc: new Set(), rules: {}, today: "2027-01-30", ...opts
+    links: new Map(), dnc: new Set(), rules: { attendedMinMinutes: 20 }, today: "2027-01-30", ...opts
   });
 }
 const sessionOn = (m, date, slot = "learning_p1") => m.sessions.find(s => s.date === date && s.slot === slot);
@@ -85,7 +85,7 @@ test("a session Zoom gave no end time for lasts until the last participant left"
 });
 
 test("staff host logins neither count as joined nor stretch a session with no end time", () => {
-  const host = row("sun1", 99, T(sunDate(1), "13:30", -10), T(sunDate(1), "13:30", 150), { email: "connect@freedomwithai.com", name: "Harsh Dave" });
+  const host = row("sun1", 99, T(sunDate(1), "13:30", -10), T(sunDate(1), "13:30", 150), { email: "connect@freedomwithai.com", name: "Asha Admin" });
   const s = sessionOn(model({ instances: [sunInst(1, 0, { endTime: null })], rows: [onSun(1, 1, 0, 75), host] }), sunDate(1));
   assert.equal(s.durationMin, 75);
   assert.equal(s.joined, 1);
@@ -639,7 +639,7 @@ test("journey: learners are sorted by weeks attended, then by name", () => {
 
 test("journey: weekly attended is null for weeks nobody has had held yet", () => {
   const cur = jModel(1, START, "Active", [jRow(1, "Phase 1", [90, 10, null, null, null, null, null]), jRow(2, "Phase 1", [0, 90, null, null, null, null, null])]);
-  const j = buildJourney(cur, null);
+  const j = buildJourney(cur, null, { attendedMinMinutes: 20 });
   assert.deepEqual(j.weeklyAttended.slice(0, 3), [1, 1, null]);
   assert.equal(j.learners.find(l => l.id === 1).weeks[1].status, "partial");
   assert.equal(j.learners.find(l => l.id === 2).weeks[0].status, "missed");

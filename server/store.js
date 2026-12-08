@@ -2,9 +2,11 @@
 // Any write (sync, review decision, settings, import) calls invalidate().
 import { q, q1 } from "./db.js";
 import { buildBatchModel, phase1Attendees, activeLearners, DEFAULT_RULES, WEEKS, batchCalendar, batchStatus, buildJourney, buildSideJourney, FLUTE_NAME, CALL_LISTS, weekCame } from "./model.js";
-import { suggestLearners, nameEmailCandidates, sameFirstName, regionFor, normEmail, phoneKey } from "./match.js";
+import { suggestLearners, nameEmailCandidates, sameFirstName, regionFor, normEmail, phoneKey, fixEmailTypos } from "./match.js";
 import { todayIst, addDays, fmtShortDate } from "./time.js";
 import { loadZoomAccounts } from "./zoom.js";
+import { isStaff, isStaffEmail, autoStaffReason } from "./staff.js";
+import { buildTrends, movementPeople, weeklyHealth, engagement, engagementList, weekOneRisk, weekOneRiskPeople, sideOrigin } from "./trends.js";
 
 const cache = new Map();
 let common = null;
@@ -64,13 +66,18 @@ export async function saveRules(rules) {
 async function loadCommon() {
   if (common && common.today !== todayIst()) invalidate(); // statuses depend on the date
   if (common) return common;
-  const [learners, linkRows, dncRows, rules, batches] = await Promise.all([
+  const [allLearners, linkRows, dncRows, rules, batches, staffOverrides] = await Promise.all([
     q(`SELECT id, name, email, phone, country, to_char(payment_date, 'YYYY-MM-DD') AS "paymentDate", platform, status FROM learners`),
     q(`SELECT identity_key, decision, learner_id, decided_at FROM identity_links`),
     q(`SELECT key FROM dnc`),
     getRules(),
-    q(`SELECT id, name, to_char(start_date, 'YYYY-MM-DD') AS "startDate", break_weeks AS "breakWeeksJson" FROM batches ORDER BY start_date`)
+    q(`SELECT id, name, to_char(start_date, 'YYYY-MM-DD') AS "startDate", break_weeks AS "breakWeeksJson" FROM batches ORDER BY start_date`),
+    getStaffOverrides()
   ]);
+  // Staff and test buyers are not learners: left out of every count, list and match (audit 7 Dec)
+  for (const l of allLearners) l.staff = isStaff(l, staffOverrides);
+  const learners = allLearners.filter(l => !l.staff);
+  const staffEmails = new Set(allLearners.filter(l => l.staff && l.email).map(l => normEmail(l.email)));
   const links = new Map(linkRows.map(r => [r.identity_key, { decision: r.decision, learnerId: r.learner_id, decidedAt: r.decided_at }]));
   for (const b of batches) {
     try { b.breakWeeks = JSON.parse(b.breakWeeksJson || "[]"); } catch { b.breakWeeks = []; }
@@ -81,8 +88,27 @@ async function loadCommon() {
     const sync = await import("./sync.js");
     if (sync.lastErrorsByAccount) syncErrors = await sync.lastErrorsByAccount();
   } catch { /* sync module not ready yet */ }
-  common = { learners, links, dnc: new Set(dncRows.map(r => r.key)), rules, batches, syncErrors, today: todayIst() };
+  common = { learners, allLearners, staffEmails, staffOverrides, links, dnc: new Set(dncRows.map(r => r.key)), rules, batches, syncErrors, today: todayIst() };
   return common;
+}
+
+export async function getStaffOverrides() {
+  const row = await q1(`SELECT value FROM settings WHERE key = 'staff'`);
+  try { return row ? (typeof row.value === "string" ? JSON.parse(row.value) : row.value) || {} : {}; } catch { return {}; }
+}
+/** Admin: mark (true), unmark (false) or reset to the automatic rule (null) one learner as staff or test. */
+export async function setStaff(learnerId, value) {
+  const o = await getStaffOverrides();
+  if (value === null) delete o[String(learnerId)]; else o[String(learnerId)] = !!value;
+  await q(`INSERT INTO settings (key, value) VALUES ('staff', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(o)]);
+  invalidate();
+  return o;
+}
+/** Ids of everyone counted as staff or test now (Customers hides them by default), with why. */
+export async function staffPeople() {
+  const c = await loadCommon();
+  return c.allLearners.filter(l => l.staff).map(l => ({ id: l.id, name: l.name, email: l.email, phone: l.phone, paymentDate: l.paymentDate,
+    reason: typeof c.staffOverrides[String(l.id)] === "boolean" ? "marked by an Admin" : autoStaffReason(l) }));
 }
 
 export async function listBatches() {
@@ -153,6 +179,25 @@ async function modelFor(batchId, { shallow = false } = {}) {
 }
 
 export const getBatchModel = batchId => modelFor(batchId);
+
+/** The batch's sessions with joined / paid / % recounted for one region (India, Overseas); All = as built. */
+export function sessionsForRegion(m, region) {
+  if (!["India", "Overseas"].includes(region)) return m.sessions;
+  const rules = m.rules;
+  const roster = { "Phase 1": new Set(), "Phase 2": new Set() };
+  for (const l of m.learners) if (l.status !== "refunded" && l.region === region) roster[l.phase]?.add(l.id);
+  const k = { "Phase 1": "p1", "Phase 2": "p2" };
+  return m.sessions.map(s => {
+    const d = m.sessionDetail.get(s.id);
+    if (!d || s.joined == null) return { ...s, cohort: m.batch.phaseSummary[region]?.[k[s.phase]]?.paid ?? s.cohort };
+    const inR = d.participants.filter(p => p.region === region);
+    const paid = inR.filter(p => p.totalMinutes >= rules.attendedMinMinutes && roster[s.phase].has(p.learnerId)).length;
+    const joined = inR.filter(p => p.totalMinutes >= 1).length;
+    const unmatched = inR.filter(p => p.learnerId == null && p.totalMinutes >= rules.attendedMinMinutes).length;
+    return { ...s, region, joined, joinedAny: inR.length, attended: paid, paidAttended: paid, unmatchedAttended: unmatched,
+      otherPhaseAttended: Math.max(0, joined - paid - unmatched), cohort: m.batch.phaseSummary[region]?.[k[s.phase]]?.paid ?? null };
+  });
+}
 /** The batch model only if it's already built (never waits); otherwise starts building it and returns null. */
 export function readyBatchModel(batchId) {
   const p = cache.get(`${Number(batchId)}:full`);
@@ -330,25 +375,143 @@ export async function callStats(batchId) {
 }
 
 /** 14-week journey of the group that started in this batch (weeks 8–14 from the next batch's Phase 2). */
-export async function journey(batchId) {
+export async function journey(batchId, region = "All") {
   const c = await loadCommon();
   const batch = c.batches.find(b => b.id === Number(batchId));
   if (!batch) return null;
   const next = c.batches.find(b => b.startDate > batch.startDate);
   const cur = await modelFor(batch.id);
   const nm = next ? await modelFor(next.id) : null;
-  return buildJourney(cur, nm, c.rules);
+  return buildJourney(cur, nm, c.rules, region);
 }
 
 /** Phase 2 of a batch: its Phase 2 people, weeks 1–7 from the previous batch, 8–14 from this one. */
-export async function sideJourney(batchId) {
+export async function sideJourney(batchId, region = "All") {
   const c = await loadCommon();
   const batch = c.batches.find(b => b.id === Number(batchId));
   if (!batch) return null;
   const prev = [...c.batches].reverse().find(b => b.startDate < batch.startDate);
   const cur = await modelFor(batch.id);
   const pm = prev ? await modelFor(prev.id) : null;
-  return buildSideJourney(pm, cur, c.rules);
+  return buildSideJourney(pm, cur, c.rules, region);
+}
+
+/** Harsh's dashboard: the raw attendance trend of every hackathon for one flute, class type and region. */
+export async function trends(opts) {
+  const c = await loadCommon();
+  const models = [];
+  for (const b of c.batches) if (b.startDate <= c.today) models.push(await modelFor(b.id));
+  return buildTrends(models, opts);
+}
+
+// A typo = one the CRM fixes (gmial.com, gmail.cpm …) or a misspelled Gmail it can't fix (gmai.lcom, gmai.cim)
+const isTypoEmail = e => fixEmailTypos(e) !== e || /@(gmai|gmial|gmil|gmsil|gmqil|gmal|gamil|gnail|gmaill|g\.mail)\./.test(e);
+/** This batch's paid learners (both flutes, the region) whose TagMango email has a typo (Sai, 7 Dec: was all 35k customers). */
+function typoLearners(m, region) {
+  return m.learners.filter(l => l.status !== "refunded" && (region === "All" || l.region === region) && normEmail(l.email) && isTypoEmail(normEmail(l.email)));
+}
+export async function typoPeopleOf(batchId, region = "All") {
+  const m = await modelFor(batchId);
+  if (!m) return null;
+  return typoLearners(m, region).map(l => ({ learnerId: l.id, name: l.name, phone: l.phone || "", email: l.email, fixed: fixEmailTypos(normEmail(l.email)) !== normEmail(l.email) ? fixEmailTypos(normEmail(l.email)) : "", phase: l.phase, paid: true }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+export async function health(batchId, region = "All") {
+  const m = await modelFor(batchId);
+  if (!m) return null;
+  // Trust strip: this batch's paid learners whose email has a typo (gmial.com, gmail.cpm …) — these break matching
+  const typoEmails = typoLearners(m, region).length;
+  // Names to check = the same queue (and number) as Setup › Check names
+  // Who clears Check names (Setup), for the Overview "Today" strip
+  const ownerRow = await q1(`SELECT value FROM settings WHERE key = 'review_owner'`);
+  const reviewOwner = ownerRow ? (typeof ownerRow.value === "string" ? JSON.parse(ownerRow.value) : ownerRow.value) : null;
+  return { ...weeklyHealth(m, region), dataHealth: { typoEmails, unmatched: (await reviewItems(batchId)).length, reviewOwner } };
+}
+export async function weekOneRiskOf(batchId, region = "All") {
+  const m = await modelFor(batchId);
+  return m ? { risk: weekOneRisk(m, "straight", region) } : null;
+}
+export async function weekOneRiskPeopleOf(batchId, region = "All") {
+  const m = await modelFor(batchId);
+  if (!m) return null;
+  const c = await loadCommon();
+  return weekOneRiskPeople(m, "straight", new Map(c.learners.map(l => [l.id, l])), region);
+}
+export async function engagementOf(batchId, flute, region = "All") {
+  const m = await modelFor(batchId);
+  return m ? engagement(m, flute, region) : null;
+}
+
+/** Where the people at a Phase 2 class came from, and how they did in their Straight weeks (Kundan, 6 Dec). */
+export async function sideOriginOf(batchId, opts = {}, withPeople = false) {
+  const m = await modelFor(batchId);
+  if (!m) return null;
+  const c = await loadCommon();
+  const earlier = c.batches.filter(b => b.startDate < m.batch.startDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const prevB = earlier[earlier.length - 1] || null;
+  const straightOf = async b => (cache.get(`${b.id}:full`)?.ready || await modelFor(b.id, { shallow: true }))?.learners.filter(l => l.phase === "Phase 1") || [];
+  const prevStraight = new Map();
+  if (prevB) for (const l of await straightOf(prevB)) {
+    prevStraight.set(l.id, { weeksAttended: l.weeksAttended, heldWeeks: l.heldWeeks, weeks: l.weeks.map(w => (w.status === "upcoming" ? null : weekCame(w, c.rules) ? 1 : 0)) });
+  }
+  const olderStraight = new Map(); // learnerId -> the latest older Straight group they were paid in
+  for (const b of earlier.slice(0, -1)) for (const l of await straightOf(b)) olderStraight.set(l.id, fmtShortDate(b.startDate));
+  const curStraight = new Set(m.learners.filter(l => l.phase === "Phase 1").map(l => l.id));
+  const out = sideOrigin(m, { prevStraight, olderStraight, curStraight, prevLabel: prevB ? fmtShortDate(prevB.startDate) : null }, opts,
+    withPeople ? new Map(c.learners.map(l => [l.id, l])) : null);
+  // "Paid, in no batch" (audit 7 Dec): name the batch their payment date points to, so each one can be placed
+  if (out?.people) for (const x of out.people) if (x.origin === "otherPaid") x.boughtFor = batchByPayment(c.batches, x.paymentDate);
+  return out;
+}
+/** The batch a payment date belongs to: the first batch starting on or after it (paid after the last start = that batch, late). */
+export function batchByPayment(batches, paymentDate) {
+  if (!paymentDate) return null;
+  const sorted = [...batches].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (!sorted.length) return null;
+  if (paymentDate < addDays(sorted[0].startDate, -120)) return `before the CRM's first batch (${fmtShortDate(sorted[0].startDate)})`;
+  const b = sorted.find(x => x.startDate >= paymentDate) || sorted[sorted.length - 1];
+  return `${fmtShortDate(b.startDate)} batch`;
+}
+export async function engagementPeopleOf(batchId, opts) {
+  const m = await modelFor(batchId);
+  if (!m) return null;
+  const c = await loadCommon();
+  return engagementList(m, opts, new Map(c.learners.map(l => [l.id, l])));
+}
+
+/** The people behind one weekly-movement number of a batch. */
+export async function trendPeople(batchId, opts) {
+  const m = await modelFor(batchId);
+  if (!m) return null;
+  const c = await loadCommon();
+  return movementPeople(m, opts, new Map(c.learners.map(l => [l.id, l])));
+}
+
+/**
+ * Inside one class (dashboard): who was in the room at minute `at`, or who left between `from` and `to` and did not
+ * come back. Minutes are counted from when the room opened, the same as the minute-by-minute chart.
+ */
+export async function roomPeople(sessionId, { at = null, from = null, to = null }) {
+  const s = await sessionDetail(sessionId);
+  if (!s) return null;
+  const c = await loadCommon();
+  const byId = new Map(c.learners.map(l => [l.id, l]));
+  const inRoom = (p, m) => p.segments.some(g => g.startMin <= m && m < g.endMin);
+  const list = s.participants.filter(p => {
+    if (!p.segments.length) return false;
+    if (at != null) return inRoom(p, at);
+    const leftAt = p.segments[p.segments.length - 1].endMin;
+    return inRoom(p, from) && leftAt > from && leftAt <= to;
+  });
+  return {
+    session: { id: s.id, date: s.date, type: s.type, startTime: s.startTime, week: s.week, phase: s.phase },
+    people: list.map(p => {
+      const l = p.learnerId != null ? byId.get(p.learnerId) : null;
+      return { name: l?.name || p.learnerName || p.zoomName || "Unknown", phone: l?.phone || "", email: l?.email || p.zoomEmail || "", paid: p.learnerId != null, learnerId: p.learnerId ?? null,
+        joinedMin: p.segments[0].startMin, leftMin: p.segments[p.segments.length - 1].endMin, minutes: p.totalMinutes };
+    }).sort((a, b) => (at != null ? b.minutes - a.minutes : a.leftMin - b.leftMin) || String(a.name).localeCompare(String(b.name)))
+  };
 }
 
 export async function sessionDetail(sessionId) {
@@ -384,16 +547,23 @@ export function reviewItems(batchId) {
     if (!m) return null;
     const c = await loadCommon();
     const visible = m.unmatched.filter(u => {
+      if (u.zoomEmail && (isStaffEmail(u.zoomEmail) || c.staffEmails.has(normEmail(u.zoomEmail)))) return false; // the team, not a learner
       const link = c.links.get(u.id);
       return !(link && link.decision === "skip" && new Date(link.decidedAt).toISOString().slice(0, 10) >= u.lastSeen);
     });
     // "Likely match" (Kundan, 2 Dec): name and email letters both 80%+ the same as a learner's, but not sure enough
     // to count on its own (two learners fit, or the name is only 80–89% the same). These come first, for one tap.
+    // Each says why it wasn't linked on its own (Sai, 7 Dec: 80%+ is linked automatically, so a person asks why not)
     const items = visible.map(u => {
-      const likely = nameEmailCandidates({ name: u.zoomName, email: u.zoomEmail }, c.learners).filter(x => !x.weak && sameFirstName(u.zoomName, x.learner.name)).slice(0, 3).map(x => ({
+      // FWAI: a short email core with different numbers (mohan4411 / mohan27) is too common to suggest
+      const cands = nameEmailCandidates({ name: u.zoomName, email: u.zoomEmail }, c.learners).filter(x => !x.weak);
+      const fitting = cands.filter(x => sameFirstName(u.zoomName, x.learner.name)).length;
+      const likely = cands.slice(0, 3).map(x => ({
         learnerId: x.learner.id, name: x.learner.name, email: x.learner.email || "", phone: x.learner.phone || "",
         confidence: Math.round(((x.nameSimilarity + x.emailSimilarity) / 2) * 100), likely: true,
-        reason: `Likely match: name ${Math.round(x.nameSimilarity * 100)}% and email ${x.numbersDiffer ? "letters" : ""} ${Math.round(x.emailSimilarity * 100)}% the same${x.numbersDiffer ? " (the numbers differ)" : ""}`.replace("email  ", "email ")
+        reason: `Likely match: name ${Math.round(x.nameSimilarity * 100)}% and email ${x.numbersDiffer ? "letters " : ""}${Math.round(x.emailSimilarity * 100)}% the same${x.numbersDiffer ? " (the numbers differ)" : ""} · `
+          + (!sameFirstName(u.zoomName, x.learner.name) ? "first name is different, check it's the same person"
+            : fitting > 1 ? `${fitting} different learners fit equally, check the phone or email` : "check it's the same person")
       }));
       return { ...u, likely };
     });
@@ -427,7 +597,7 @@ export async function unmatchedCount() {
 export async function learnerLifeEvents(learnerId) {
   const c = await loadCommon();
   const id = Number(learnerId);
-  const learner = c.learners.find(l => l.id === id);
+  const learner = c.allLearners.find(l => l.id === id);
   if (!learner) return [];
   const ist = (date, time = "00:00") => new Date(`${date}T${time}:00+05:30`).toISOString();
   const out = [];
@@ -493,7 +663,7 @@ export async function learnerSessions(learnerId) {
 
 export async function learnerProfile(learnerId, batchId) {
   const c = await loadCommon();
-  const learner = c.learners.find(l => l.id === Number(learnerId));
+  const learner = c.allLearners.find(l => l.id === Number(learnerId));
   if (!learner) return null;
   const personKey = `learner:${learner.id}`;
   const appearances = [];
@@ -541,7 +711,9 @@ export async function learnerProfile(learnerId, batchId) {
     shownBatchId: chosen?.batch.id ?? null,
     sessionTimelines: timelines.slice(0, 8),
     batchHistory,
-    linkedZoomNames: [...linked.values()]
+    linkedZoomNames: [...linked.values()],
+    staff: !!learner.staff,
+    staffReason: learner.staff ? (typeof c.staffOverrides[String(learner.id)] === "boolean" ? "marked by an Admin" : autoStaffReason(learner)) : null
   };
 }
 

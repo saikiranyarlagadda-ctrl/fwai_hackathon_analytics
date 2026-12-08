@@ -29,11 +29,11 @@ before(async () => {
   process.env.TAGMANGO_WEBHOOK_SECRET = "s3cret-value";
   process.env.PUBLIC_URL = "https://crm.example.com";
   await initDb({ dataDir: ":memory:" });
-  await ensureFirstAdmin({ ADMIN_EMAIL: "harsh@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Harsh" });
+  await ensureFirstAdmin({ ADMIN_EMAIL: "admin@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Asha" });
   server = createApp().listen(0);
   await new Promise(r => server.once("listening", r));
   base = `http://127.0.0.1:${server.address().port}`;
-  cookie = await loginAs("harsh@example.com", "admin-pass-1");
+  cookie = await loginAs("admin@example.com", "admin-pass-1");
 });
 
 after(async () => {
@@ -43,7 +43,7 @@ after(async () => {
 
 test("auth: unauthenticated is 401, wrong password is 401", async () => {
   assert.equal((await call("GET", "/api/bootstrap", null, { asCookie: "" })).status, 401);
-  assert.equal((await call("POST", "/api/auth/login", { email: "harsh@example.com", password: "nope" }, { asCookie: "" })).status, 401);
+  assert.equal((await call("POST", "/api/auth/login", { email: "admin@example.com", password: "nope" }, { asCookie: "" })).status, 401);
 });
 
 test("empty system: bootstrap works with no batches", async () => {

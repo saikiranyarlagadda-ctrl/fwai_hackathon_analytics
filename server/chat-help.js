@@ -6,10 +6,10 @@ export const HELP_SECTIONS = {
 - The app is the Freedom with AI Hackathon attendance CRM. Attendance comes from Zoom; paid learners come from TagMango.
 - Freedom with AI teaches AI skills online. Gold members join the Gold Hackathon: each batch runs 6 weeks (batch 10, batch 11, …); a batch can be extended by a week.
 - Sessions: Sunday Hackathon (the main class) and the Thursday Inner Circle call.
-- Attended = 20+ minutes in a session (rejoins in the same session are added together). Under 20 minutes = partial.
-- Retention (one rule everywhere): of the paid learners who came in week 1 (any session), how many came in the latest week. "Sunday only" is shown as a second line. Paid, never came = no session of 20+ min in the batch so far. Finished = came in week 6.
+- Came / attended = the minutes in Setup › Rules (20+ minutes by default) in a session. Rejoins in the same session are added together.
+- Retention (one rule everywhere): of the paid learners who came in week 1 (any session), how many came in the latest week. "Sunday only" is shown as a second line. Paid, never came = never joined a class in the batch so far. Finished = came in week 6.
 - Graphs (2 Dec): the paid learners are 100%; each week shows what % of them came (any session). "% of paid" is a different number from retention.
-- Matching: a Zoom person counts as a paid learner by email, a fixed email typo, phone, a full name only one learner has, an email 80%+ the same as exactly one learner's email, or a name 90%+ and email letters 80%+ the same as exactly one learner's (Zoom gives no phone, so phone rarely helps here; weaker name + email look-alikes show as "Likely match" in Check names for a person to confirm) (Setup → Check names lists those; "Not this person" undoes one).
+- Matching: a Zoom person counts as a paid learner by email, a fixed email typo, phone, a full name only one learner has, an email 80%+ the same as exactly one learner's email, or a name and email letters both 80%+ the same with the same first name (if two learners fit: the same phone or a clearly better match) (Zoom gives no phone, so phone rarely helps here; weaker name + email look-alikes show as "Likely match" in Check names for a person to confirm) (Setup → Check names lists those; "Not this person" undoes one).
 - Repeat = came to the Gold Hackathon of an earlier batch before.
 - Paid = matched to a TagMango learner who is not refunded. Refunded learners and do-not-contact people are left out of counts and call lists.
 - A session with no Zoom report is never counted as a miss. Break weeks (e.g. Diwali) are skipped.
@@ -22,16 +22,17 @@ export const HELP_SECTIONS = {
 - Region (India / Overseas) at the top. Admin and Viewer can see it.`,
 
   calls: `CALL LIST (tab "Call list", groups on the left)
-- Seven call lists, each learner on one list only, called in this order ("came" in a week = 20+ min in any session):
+- Seven call lists, each learner on one list only, called in this order ("came" in a week = 1+ min in any session, Setup › Rules):
   1 Missed last week: came the week before last, missed the latest week. Call within 48 hours.
   2 Stopped after 3+ weeks: came 3+ weeks, then missed the last 2+ weeks. Within 3 days.
-  3 Dropped off from class: joined a class (Sunday or Thursday) in the latest week, left in the middle and did not join it again; only if they left 30+ minutes before the end (Setup › Rules); leaving later than that doesn't count. Same day or the next day.
-  4 Stopped after 1–2 weeks: came 1–2 weeks, then missed 2+ weeks. Weekly, lower priority.
-  5 Paid, never came: no session of 20+ min yet. Check they have the Zoom link.
+  3a Paid, never came: never joined any class, in this batch or an earlier one. Check they have the Zoom link. Newest payment first.
+  3b Came before, skipped this batch: came to Gold Hackathon classes in an earlier batch, not in a class this batch yet. Ask what stopped them this time. Newest payment first.
+  4 Left class early: joined a class (Sunday or Thursday) in the latest week, left in the middle and did not join it again; only if they left 30+ minutes before the end (Setup › Rules); leaving later than that doesn't count. Same day or the next day.
+  5 Stopped after 1–2 weeks: came 1–2 weeks, then missed 2+ weeks. Weekly, lower priority.
   6 Paid late: move to next batch: paid after the first Sunday and came 0–1 week. Offer the next batch from week 1.
   7 Coming every week: regular and still coming. Showcase invite and next level.
-- Lists 1–5 are today's calls (the Overview headline counts them). The menu starts with "Priority calls: call first" = 1 Missed last week, 2 Stopped after 3+ weeks and 3 Dropped off from class; then "Also call today" = 4 and 5. "Start calling" goes through follow-ups due, then lists 1–5 in order, up to 40 calls a day per caller. Two no-answers in 5 days = rest for the week; three no-answers in total = send a message instead.
-- Also: "Diamond Showcase", "Active only" (any session in the last 14 days, all batches), "Attended but not paid" (Zoom people who attended 20+ min but match no paid learner).
+- Lists 1–5 are today's calls (the Overview headline counts them). The menu starts with "Priority calls: call first" = 1 Missed last week, 2 Stopped after 3+ weeks, 3a Paid, never came, 3b Came before, skipped this batch and 4 Left class early; then "Also call today" = 5. "Start calling" goes through follow-ups due, then lists 1–5 in order, up to 40 calls a day per caller. Two no-answers in 5 days = rest for the week; three no-answers in total = send a message instead.
+- Also: "Diamond Showcase", "Active only" (any session in the last 14 days, all batches), "Attended but not paid" (Zoom people who came but match no paid learner).
 - Excluded — "Do-not-contact": always left out of every list.
 - Each list shows "How this list is built" (3 bullets) and "What this tells you". "Exact rule" has the full rule.
 - Follow-ups due today or overdue show at the top. A person calls; nothing is sent automatically.
@@ -54,7 +55,7 @@ export const HELP_SECTIONS = {
 - Shows weeks 1–6 of the chosen batch.
 - Each bar: % of the paid learners who came that week (paid = 100%) and how many, with "+N new" under the week. Hover a week for came, new, came back, unique so far, Sun · Thu, and combinations like W1+W2.
 - Every number can be tapped to see those people. "Combine weeks": pick any weeks (W1 + W3…) to count who came to all of them or at least one.
-- "Any session" = Sunday hackathon or Thursday Inner Circle with 20+ min. Funnel: started in week 1, still coming in week 6. Stages: In Gold Hackathon, Finished Gold Hackathon, Restarted next batch.
+- "Any session" = Sunday hackathon or Thursday Inner Circle. Funnel: started in week 1, still coming in week 6. Stages: In Gold Hackathon, Finished Gold Hackathon, Restarted next batch.
 - Week detail: came, % of paid, new this week, came back, came this week and the week before (W1+W2, W2+W3…), unique so far, came every week so far, and on Sunday / Thursday. Admin and Viewer.`,
 
   showcase: `SHOWCASE INVITES (tab "Showcase invites")

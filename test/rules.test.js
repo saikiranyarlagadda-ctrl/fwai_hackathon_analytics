@@ -53,9 +53,8 @@ test("match: a 'not a learner' decision excludes the person", () => {
 test("staff: Freedom with AI team logins are never attendees", () => {
   assert.equal(isStaffEmail("connect@freedomwithai.com"), true);
   assert.equal(isStaffEmail("Team@FreedomWithAI.com "), true);
-  assert.equal(isStaffEmail("harsh@gmail.com"), false);
+  assert.equal(isStaffEmail("someone.else@gmail.com"), false);
   assert.equal(isStaffEmail("Host.Personal@example.com"), true); // a team login listed in STAFF_EMAILS
-  assert.equal(isStaffEmail("avi@igaccelerators.com"), true);
 });
 
 // ---------- call list ----------

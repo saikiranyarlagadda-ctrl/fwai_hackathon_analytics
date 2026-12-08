@@ -1,7 +1,7 @@
 // Identity normalisation and Zoom → learner matching.
 // Order of trust: a decision someone made by hand → email (typos fixed) → phone → a full name that only one learner has
 // → an email 80%+ the same as exactly one learner's email (review 2 Dec)
-// → name 90%+ and email letters 80%+ the same as exactly one learner's (Kundan, 2 Dec).
+// → name and email letters both 80%+ the same, same first name (Kundan 2 Dec; 80% auto: Sai 7 Dec).
 // → a whole name only one learner has (2 Dec). Shared names are never auto-matched; they only produce suggestions.
 
 export function normEmail(email) {
@@ -188,21 +188,34 @@ export function resolveIdentity({ name, email, phone }, index, links) {
     const byOrder = index.byNameAnyOrder?.get(anyOrderNameKey(name));
     if (byOrder && sameEmailLetters(e, byOrder.email)) return { personKey: `learner:${byOrder.id}`, learnerId: byOrder.id, via: "name_order", similarity: 1, nameSimilarity: 1, excluded: false, identityKey };
   }
-  // Then (Kundan, 2 Dec): the name is 90%+ the same AND the email letters 80%+ the same, for one learner only
-  const ne = e && !(link && link.decision === "no_fuzzy") ? nameEmailMatch({ name, email: e }, index.all) : null;
-  if (ne) return { personKey: `learner:${ne.learner.id}`, learnerId: ne.learner.id, via: "name_email", similarity: ne.emailSimilarity, nameSimilarity: ne.nameSimilarity, excluded: false, identityKey };
-  // Then (FWAI, 2 Dec): the same distinctive email letters as exactly one learner, numbers aside, and a name word
+  // Then (FWAI, 2 Dec; before name + email so "Arjun Menon" is never taken for "Varun Menon"): the same distinctive email letters as exactly one learner, numbers aside, and a name word
   // in common ("Arjun Menon" <arjunmenonx02> = "Arjun" <arjunmenonx4410>; "Chris fernz" = "Christabel Fernz")
   if (e && !(link && link.decision === "no_fuzzy")) {
     const el = emailLetters(e);
     const byLetters = el.length >= NE_DISTINCT_LEN ? index.byEmailLetters?.get(el) : null;
     if (byLetters && shareNameWord(name, byLetters.name)) return { personKey: `learner:${byLetters.id}`, learnerId: byLetters.id, via: "email_letters", similarity: 1, excluded: false, identityKey };
   }
+  // Then (Kundan 2 Dec, Sai 7 Dec): the name AND the email letters 80%+ the same, the same first name, one learner
+  const ne = e && !(link && link.decision === "no_fuzzy") ? nameEmailMatch({ name, email: e }, index.all) : null;
+  if (ne) return { personKey: `learner:${ne.learner.id}`, learnerId: ne.learner.id, via: "name_email", similarity: ne.emailSimilarity, nameSimilarity: ne.nameSimilarity, excluded: false, identityKey };
   // Then (2 Dec, "the most matched we can confirm"): the whole Zoom name is exactly one paid learner's name and no
   // other learner of all of them has it ("Bromio", "Madhurya S"). Initials count, so "S Vaidya" is not "A vaidya".
   if (!(link && link.decision === "no_fuzzy")) {
     const byExact = index.byExactName?.get(exactNameKey(name));
     if (byExact) return { personKey: `learner:${byExact.id}`, learnerId: byExact.id, via: "name_exact", similarity: 1, nameSimilarity: 1, excluded: false, identityKey };
+  }
+  // Last (Sai, 7 Dec: "if it matches 80% we can auto approve"): the Check names score (name words + email words) is
+  // 80%+ and clearly ahead of the next learner. A name alone tops out at 70, so the email must agree too.
+  if (e && !(link && link.decision === "no_fuzzy") && index.all?.length) {
+    const top = suggestLearners({ name, email: e }, index.all, { limit: 5, minConfidence: SUGGEST_AUTO - SUGGEST_LEAD });
+    const [best, next] = top;
+    let pick = best && best.confidence >= SUGGEST_AUTO && (!next || best.confidence - next.confidence >= SUGGEST_LEAD) ? best : null;
+    if (!pick && best && best.confidence >= SUGGEST_AUTO) { // a tie: the same email provider breaks it
+      const tied = top.filter(x => best.confidence - x.confidence < SUGGEST_LEAD);
+      const one = sameDomainOne(e, tied);
+      if (one) pick = one;
+    }
+    if (pick) return { personKey: `learner:${pick.learnerId}`, learnerId: pick.learnerId, via: "suggest", similarity: pick.confidence / 100, excluded: false, identityKey };
   }
   return { personKey: identityKey, learnerId: null, via: "none", excluded: false, identityKey };
 }
@@ -330,11 +343,16 @@ export function fuzzyEmailMatch(email, index) {
 // "If the name matches 80% with the mail, consider them" (made-up example): Zoom "Seema Verma" <seemaverma2007.sv@…>
 // is the paid learner "SeemaVerma" <seemaverma5628@…>. Zoom gives no phone, so name and email are all there is.
 // A name alone is not enough (Mohit Kumar vs Rohit Kumar), so both must agree:
-// - counted automatically: name 90%+ the same AND email letters 80%+ the same, and no other learner is 80%+ on both;
-// - "Likely match" in the review queue: both 80%+ (Kina Joshi vs Kiral Joshi lands here for a person to decide).
+// - counted automatically (Sai, 7 Dec: "if it matches 80% auto approve, don't show it in Check names"):
+//   name 80%+ AND email letters 80%+ the same (Sai asked twice: also when the first names differ; each auto link is
+//   listed in Check names with "Not this person"). If several learners fit, the best one is taken only when they share one phone
+//   (the same person with two TagMango accounts) or the best is clearly ahead; a true tie stays for a person.
+// - "Likely match" in the review queue: 80%+ but the first name differs, or a tie between different people.
 // Spaces are ignored in names ("SeemaVerma"), and numbers in emails (2007 vs 5628).
 
-export const NAME_EMAIL_AUTO = 0.9;
+export const NAME_EMAIL_AUTO = 0.8;
+export const SUGGEST_AUTO = 80, SUGGEST_LEAD = 10; // Check names score: 80%+ and 10 points ahead = approved
+const NE_CLEAR_LEAD = 0.1; // name% + email% ahead of the next learner by this much = clearly the best
 export const NAME_EMAIL_MIN = 0.8;
 const NE_MIN_LEN = 6;
 
@@ -347,10 +365,16 @@ export function shareNameWord(a, b) {
   return x.some(t => y.some(u => t === u || (Math.min(t.length, u.length) >= 4 && (t.startsWith(u) || u.startsWith(t)))));
 }
 
-/** The first names agree ("Rishi Krishnan" / "Rishi"), or one starts the other; "Nisha" / "Rishi" don't. */
+/**
+ * The first names agree ("Rishi Krishnan" / "Rishi"), or one starts the other, or one name with the spaces taken out
+ * starts with the other's first word ("SeemaVerma" / "Seema Verma"); "Nisha" / "Rishi" don't.
+ */
 export function sameFirstName(a, b) {
-  const x = nameTokens(a)[0], y = nameTokens(b)[0];
-  return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))));
+  const at = nameTokens(a), bt = nameTokens(b);
+  const x = at[0], y = bt[0];
+  if (!x || !y) return false;
+  return x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x)))
+    || (y.length >= 3 && nameLetters(a).startsWith(y)) || (x.length >= 3 && nameLetters(b).startsWith(x));
 }
 
 /** 1 − edits / longer length (0–1); with `min`, anything below it comes back as 0 (and is found faster). */
@@ -420,8 +444,27 @@ export function nameEmailCandidates({ name, email }, learners) {
 
 /** The one learner to count this Zoom person as (see above), or null. */
 export function nameEmailMatch(who, learners) {
-  const c = nameEmailCandidates(who, learners);
-  return c.length === 1 && c[0].nameSimilarity >= NAME_EMAIL_AUTO && !c[0].weak ? c[0] : null;
+  // Sai, 7 Dec (again): name AND email 80%+ = approved, even when the first names differ; "Not this person" undoes one
+  // FWAI: a short, common email core with different numbers (mohan4411 / mohan27) is never approved by itself
+  const c = nameEmailCandidates(who, learners).filter(x => x.nameSimilarity >= NAME_EMAIL_AUTO && !x.weak);
+  if (!c.length) return null;
+  if (c.length === 1) return c[0];
+  const phones = new Set(c.map(x => phoneKey(x.learner.phone)));
+  if (phones.size === 1 && !phones.has("")) return c[0]; // one person, two accounts: the best-matching account
+  const sum = x => x.nameSimilarity + x.emailSimilarity;
+  if (sum(c[0]) - sum(c[1]) >= NE_CLEAR_LEAD - 1e-9) return c[0];
+  // A tie: the one learner whose email is on the same provider as the Zoom email (gmail.com = gmail.com) wins
+  const top = c.filter(x => sum(c[0]) - sum(x) < NE_CLEAR_LEAD - 1e-9);
+  return sameDomainOne(who.email, top.map(x => x.learner)) ? top.find(x => x.learner === sameDomainOne(who.email, top.map(y => y.learner))) : null;
+}
+
+/** Of these learners, the only one whose email domain equals this email's domain; null if none or several. */
+export function sameDomainOne(email, learners) {
+  const dom = e => (normEmail(e).split("@")[1] || "");
+  const d = dom(email);
+  if (!d) return null;
+  const same = learners.filter(l => dom(l.email) === d);
+  return same.length === 1 ? same[0] : null;
 }
 
 // Name tokens / email local parts per learner list, computed once (the list has ~35k rows)
@@ -466,7 +509,10 @@ export function suggestLearners({ name, email }, learners, { limit = 3, minConfi
       if (hits.length) { score += 29 * (hits.length / emailTokens.length); reasons.push("email looks similar"); }
     }
 
-    const confidence = Math.min(99, Math.round(score));
+    // 80%+ only when the email letters really are 80%+ the same (Sai, 7 Dec: 80% = approved). A shared surname in the
+    // email ("singh") is a hint, not a match: Devendra Singh <devendras.singh05> is not <devenpsingh> or <hdsingh92>.
+    let confidence = Math.min(99, Math.round(score));
+    if (confidence >= 80 && textSimilarity(emailLetters(email), emailLetters(l.email)) < 0.8) confidence = 79;
     if (confidence >= minConfidence) {
       out.push({ learnerId: l.id, name: l.name, email: l.email || "", phone: l.phone || "", confidence, reason: reasons.join(" · ") || "similar name", nameKey: lTokens.join(" ") });
     }

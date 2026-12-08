@@ -19,7 +19,7 @@ For production set `DATABASE_URL` to a Postgres owned by Freedom with AI (e.g. a
 ## First-time setup (in the app, as Admin)
 
 1. **Settings → Batch & Zoom calendar → Add batch**: the batch start date (a Sunday, e.g. 6 Dec 2026).
-2. Add the batch's 4 Zoom meetings. Paste the meeting ID **or** the registration link Harsh shared, and pick the
+2. Add the batch's 4 Zoom meetings. Paste the meeting ID **or** the registration link, and pick the
    Zoom account it runs on:
    | Slot | Who it is |
    |---|---|

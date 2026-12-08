@@ -50,11 +50,11 @@ before(async () => {
   process.env.ZOOM_1_LABEL = "connect@freedomwithai.com";
   delete process.env.TAGMANGO_API_KEY;
   await initDb({ dataDir: ":memory:" });
-  await ensureFirstAdmin({ ADMIN_EMAIL: "harsh@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Harsh Dave" });
+  await ensureFirstAdmin({ ADMIN_EMAIL: "admin@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Asha Admin" });
   server = createApp().listen(0);
   await new Promise(r => server.once("listening", r));
   base = `http://127.0.0.1:${server.address().port}`;
-  admin = await loginAs("harsh@example.com", "admin-pass-1");
+  admin = await loginAs("admin@example.com", "admin-pass-1");
   await call("POST", "/api/users", { name: "Vera Viewer", email: "viewer@example.com", role: "Viewer", password: "viewer-pass" });
   await call("POST", "/api/users", { name: "Tara Team", email: "team@example.com", role: "Team member", password: "team-pass-1" });
   viewer = await loginAs("viewer@example.com", "viewer-pass");
@@ -187,7 +187,7 @@ test("call log: new answers are saved and counted; bad answers and 'will rejoin'
   assert.equal(cs.nextLevel.p1.bought, null, "not known from TagMango yet: never guessed");
   assert.deepEqual(cs.topReasons.map(r => r.reason).sort(), ["Did not get the link", "Money / price"]);
   const opts = (await call("GET", "/api/calls/options", null, { asCookie: team })).json;
-  assert.ok(opts.reasons.includes("Watching recordings instead") && opts.nextLevel.includes("Interested") && opts.lists.length === 7);
+  assert.ok(opts.reasons.includes("Watching recordings instead") && opts.nextLevel.includes("Interested") && opts.lists.length === 8);
 });
 
 test("no-answer rule data: two no-answers in 5 days are counted per learner", async () => {
@@ -215,7 +215,7 @@ test("exports: an admin export is logged with who, what and how many rows", asyn
   assert.equal((await call("POST", "/api/exports", { kind: "copy_numbers", what: "list steady", rows: 3 })).status, 200);
   const ex = (await call("GET", "/api/exports")).json.exports;
   assert.equal(ex[0].kind, "copy_numbers");
-  assert.deepEqual([ex[1].what, ex[1].rows, ex[1].userName], ["list-just_slipped-batch-2.csv", 12, "Harsh Dave"]);
+  assert.deepEqual([ex[1].what, ex[1].rows, ex[1].userName], ["list-just_slipped-batch-2.csv", 12, "Asha Admin"]);
 });
 
 test("customers: New or repeat filter and type column, separate from the flute filter", async () => {
@@ -236,7 +236,7 @@ test("alerts say which flute they are about; bootstrap carries the server's rule
   assert.match(dip.title, /^Gold Hackathon Sunday attendance down/);
   const boot = (await call("GET", "/api/bootstrap")).json;
   assert.deepEqual(boot.defaultRules, DEFAULT_RULES);
-  assert.equal(boot.callLists.length, 7);
+  assert.equal(boot.callLists.length, 8); // 3 split into 3a / 3b (audit 7 Dec)
 });
 
 test("security headers on the page and the API", async () => {

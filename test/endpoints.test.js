@@ -58,11 +58,11 @@ before(async () => {
   delete process.env.TAGMANGO_API_KEY;
   delete process.env.TAGMANGO_PULL_URL;
   await initDb({ dataDir: ":memory:" });
-  await ensureFirstAdmin({ ADMIN_EMAIL: "harsh@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Harsh Dave" });
+  await ensureFirstAdmin({ ADMIN_EMAIL: "admin@example.com", ADMIN_PASSWORD: "admin-pass-1", ADMIN_NAME: "Asha Admin" });
   server = createApp().listen(0);
   await new Promise(r => server.once("listening", r));
   base = `http://127.0.0.1:${server.address().port}`;
-  admin = await loginAs("harsh@example.com", "admin-pass-1");
+  admin = await loginAs("admin@example.com", "admin-pass-1");
 
   assert.equal((await call("POST", "/api/users", { name: "Vera Viewer", email: "viewer@example.com", role: "Viewer", password: "viewer-pass" })).status, 200);
   assert.equal((await call("POST", "/api/users", { name: "Tara Team", email: "team@example.com", role: "Team member", password: "team-pass-1" })).status, 200);
@@ -188,7 +188,7 @@ test("auth/me returns the public user with initials and no password hash", async
   const r = await call("GET", "/api/auth/me");
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.json.user).sort(), ["email", "id", "initials", "name", "role"]);
-  assert.equal(r.json.user.initials, "HD");
+  assert.equal(r.json.user.initials, "AA");
   assert.equal(r.json.user.role, "Admin");
 });
 
@@ -200,7 +200,7 @@ test("logout ends the session: the same cookie is 401 afterwards", async () => {
 });
 
 test("login is case-insensitive on email and rejects an empty body with 401", async () => {
-  assert.equal((await call("POST", "/api/auth/login", { email: "  HARSH@Example.com ", password: "admin-pass-1" }, { asCookie: "" })).status, 200);
+  assert.equal((await call("POST", "/api/auth/login", { email: "  ADMIN@Example.com ", password: "admin-pass-1" }, { asCookie: "" })).status, 200);
   assert.equal((await call("POST", "/api/auth/login", {}, { asCookie: "" })).status, 401);
 });
 
@@ -267,7 +267,7 @@ test("an admin cannot demote or deactivate themselves", async () => {
   const me = (await call("GET", "/api/auth/me")).json.user.id;
   assert.equal((await call("PUT", `/api/users/${me}`, { role: "Viewer" })).status, 400);
   assert.equal((await call("PUT", `/api/users/${me}`, { active: false })).status, 400);
-  assert.equal((await call("PUT", `/api/users/${me}`, { role: "Admin", name: "Harsh Dave" })).status, 200, "keeping Admin is fine");
+  assert.equal((await call("PUT", `/api/users/${me}`, { role: "Admin", name: "Asha Admin" })).status, 200, "keeping Admin is fine");
   assert.equal((await call("GET", "/api/settings")).status, 200, "still admin");
 });
 
@@ -310,7 +310,7 @@ test("an admin cannot delete themselves", async () => {
   const r = await call("DELETE", `/api/users/${me}`);
   assert.equal(r.status, 400);
   assert.match(r.json.error, /delete yourself/);
-  assert.ok(await userId("harsh@example.com"));
+  assert.ok(await userId("admin@example.com"));
 });
 
 // ---------------------------------------------------------------- Rules
@@ -319,7 +319,7 @@ test("rules start at the defaults and are the same in bootstrap and settings", a
   const s = (await call("GET", "/api/settings")).json.rules;
   const b = (await call("GET", "/api/bootstrap")).json.rules;
   assert.deepEqual(s, b);
-  assert.equal(s.attendedMinMinutes, 20);
+  assert.equal(s.attendedMinMinutes, 1);
   assert.deepEqual(s.regularSessionTypes, ["Sunday Hackathon"]);
 });
 
@@ -339,7 +339,7 @@ test("rules round numbers, accept numeric strings, ignore unknown keys and keep 
   assert.equal(r.json.rules.lateThresholdMinutes, 13);
   assert.equal(r.json.rules.madeUpRule, undefined);
   assert.deepEqual(r.json.rules.regularSessionTypes, ["Sunday Hackathon", "7"]);
-  assert.equal(r.json.rules.attendedMinMinutes, 20, "untouched rule kept");
+  assert.equal(r.json.rules.attendedMinMinutes, 1, "untouched rule kept");
   await setRules({ lateThresholdMinutes: 10, regularSessionTypes: ["Sunday Hackathon"] });
 });
 
@@ -590,7 +590,7 @@ test("a note needs text; it is trimmed and capped at 1000 characters", async () 
   const row = await q1(`SELECT note, by_name FROM activity_logs WHERE id = $1`, [r.json.id]);
   assert.equal(row.note.length, 1000);
   assert.ok(row.note.startsWith("n"));
-  assert.equal(row.by_name, "Harsh Dave");
+  assert.equal(row.by_name, "Asha Admin");
 });
 
 // ---------------------------------------------------------------- Learner journey

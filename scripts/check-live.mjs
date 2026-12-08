@@ -68,6 +68,13 @@ for (const b of batches) {
       check(`${tag} Side W${i + 1} = previous batch's own journey W${i + 1}`, sj.weeklyAttended[i] === pj.weeklyAttended[i], `${sj.weeklyAttended[i]} vs ${pj.weeklyAttended[i]}`);
     const prevP1 = new Set(pj.learners.map(l => l.id));
     check(`${tag} Side: every Side learner was in the previous batch's Straight group`, sj.learners.every(l => prevP1.has(l.id)));
+    // Kundan, 3 Dec: Side paid = that whole Straight paid group, minus those who restarted Straight here (counted once)
+    const side = new Set(sj.learners.map(l => l.id));
+    const straightNow = new Set(m.learners.filter(l => l.phase === "Phase 1").map(l => l.id));
+    check(`${tag} Side: each of the previous Straight paid group is in Side or restarted Straight, never both`,
+      pj.learners.every(l => side.has(l.id) !== straightNow.has(l.id)), `${pj.learners.filter(l => side.has(l.id) === straightNow.has(l.id)).length} off`);
+    check(`${tag} Side paid = previous Straight paid − restarted Straight`, p2.paid === pj.learners.length - p2.restartedStraight && p2.paid === sj.learners.length,
+      `${p2.paid} vs ${pj.learners.length} − ${p2.restartedStraight}, journey ${sj.learners.length}`);
   }
   const inFlute = new Set(m.learners.map(l => l.id));
   check(`${tag} Not-matched people are in neither flute`, (m.sideUnmatched || []).every(x => !inFlute.has(x.id)));
@@ -82,7 +89,7 @@ for (const b of batches) {
   { const fl = await store.fuzzyLinks(b.id);
     check(`${tag} Similar-email links: all 80%+ and linked to a learner`, fl.every(f => f.similarity >= 0.8 && f.learnerId != null && f.learnerEmail), `${fl.length} links`);
     const ne = fl.filter(f => f.via === "name_email");
-    check(`${tag} Name + email links: name 90%+ and email 80%+ the same`, ne.every(f => f.nameSimilarity >= 0.9 && f.similarity >= 0.8), `${ne.length} links`);
+    check(`${tag} Name + email links: name 80%+ and email 80%+ the same (Sai, 7 Dec)`, ne.every(f => f.nameSimilarity >= 0.8 && f.similarity >= 0.8), `${ne.length} links`);
     console.log(`      ${tag} similar-email links: ${fl.length - ne.length}, name + email links: ${ne.length}`); }
 
   // Gold Hackathon retention
@@ -146,9 +153,9 @@ for (const b of batches) {
     const recount = m.learners.filter(l => l.phase === ph && l.status !== "refunded" && l.heldWeeks > 0 && l.weeksAttended === 0 && l.status !== "moved").length;
     check(`${tag} ${k} paid never came: card = recount`, s.neverCame === recount, `${s.neverCame} vs ${recount}`);
     check(`${tag} ${k} paid never came: tile = card`, ov.simple.neverCame.filter(x => x.phase === ph).length === s.neverCame);
-    // ...and every one of them is on "Paid, never started" or "Paid after start" unless do-not-contact
+    // ...and every one of them is on "Paid, never came", "Came before, skipped this batch" or "Paid late" unless do-not-contact
     const zero = m.learners.filter(l => l.phase === ph && l.status !== "refunded" && !l.doNotContact && l.heldWeeks > 0 && l.weeksAttended === 0 && l.status !== "moved").length;
-    const onLists = [...(lists.callLists.never_started || []), ...(lists.callLists.paid_after_start || []), ...(lists.callLists.dropped_class || [])].filter(r => r.phase === ph && r.weeksAttended === 0).length;
+    const onLists = [...(lists.callLists.never_started || []), ...(lists.callLists.came_before || []), ...(lists.callLists.paid_after_start || []), ...(lists.callLists.dropped_class || [])].filter(r => r.phase === ph && r.weeksAttended === 0).length;
     check(`${tag} ${k} paid never came: all on the never-started / paid-after-start lists`, zero === onLists, `${zero} vs ${onLists}`);
   }
   // Journey funnel uses the same week-1 number as the Straight card
@@ -165,6 +172,132 @@ check(`Customers: India + Overseas + not known = all learners`, sum(regions.map(
 const sample = await q(`SELECT phone, country, ${REGION_SQL_EXPR} AS region FROM learners l ORDER BY id LIMIT 3000`);
 const mismatches = sample.filter(r => (regionFor({ phone: r.phone, country: r.country }) || null) !== (r.region || null));
 check(`Customers: database region = app region on 3,000 learners`, mismatches.length === 0, mismatches.slice(0, 3).map(r => `${r.phone}/${r.country}→${r.region}`).join("; "));
+
+// Overview Dashboard (Harsh, 3 Dec): every number recounted straight from the Zoom sessions
+const TYPES = { learning: ["Sunday Hackathon"], practice: ["Tuesday Practice"], qa: ["Thursday Inner Circle"], any: ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"] };
+for (const flute of ["straight", "side"]) {
+  const phase = flute === "side" ? "Phase 2" : "Phase 1";
+  for (const type of Object.keys(TYPES)) {
+    const all = await store.trends({ flute, type, region: "All" });
+    const india = await store.trends({ flute, type, region: "India" }), over = await store.trends({ flute, type, region: "Overseas" });
+    for (const row of all.rows) {
+      const m = await store.getBatchModel(row.batchId);
+      const tag = `[Dashboard ${flute} ${type} · ${row.label}]`;
+      let prev = null;
+      for (const w of row.weeks) {
+        if (!w) { prev = null; continue; }
+        const keys = new Set();
+        for (const s of m.sessions.filter(s => s.phase === phase && s.week === w.week && s.status === "Synced" && TYPES[type].includes(s.type)))
+          for (const p of m.sessionDetail.get(s.id).participants) if (p.totalMinutes >= m.rules.attendedMinMinutes) keys.add(p.personKey);
+        check(`${tag} W${w.week}: joined = recount from the Zoom sessions`, w.came === keys.size, `${w.came} vs ${keys.size}`);
+        if (w.retained != null) {
+          check(`${tag} W${w.week}: stayed + new + came back = joined`, w.retained + w.firstTime + w.returning === w.came, `${w.retained}+${w.firstTime}+${w.returning} vs ${w.came}`);
+          check(`${tag} W${w.week}: lost = last week − stayed`, prev && w.lost === prev.came - w.retained, `${w.lost} vs ${prev && prev.came}−${w.retained}`);
+        }
+        const reg = r => (r.rows.find(x => x.batchId === row.batchId)?.weeks[w.week - 1]?.came) || 0;
+        check(`${tag} W${w.week}: India + Overseas ≤ all`, reg(india) + reg(over) <= w.came, `${reg(india)}+${reg(over)} vs ${w.came}`);
+        prev = w;
+      }
+    }
+  }
+}
+for (const b of batches) {
+  const h = await store.health(b.id);
+  const tag = `[Dashboard ${b.startDate}]`;
+  for (const flute of ["straight", "side"]) {
+    const f = h[flute];
+    if (!f) continue;
+    for (const type of ["learning", "practice", "qa"]) {
+      const c = f.cards[type];
+      if (c.week == null) continue;
+      const row = (await store.trends({ flute, type, region: "All" })).rows.find(r => r.batchId === b.id);
+      check(`${tag} ${flute} ${type} card = its week in the trend`, row && row.weeks[c.week - 1]?.came === c.came && row.weeks[c.firstWeek - 1]?.came === c.base, `${c.came}/${c.base}`);
+    }
+    for (const [k, x] of Object.entries(f.conversion)) if (x) check(`${tag} ${flute} ${k}: both ≤ of`, x.both <= x.of, `${x.both}/${x.of}`);
+    const e = await store.engagementOf(b.id, flute);
+    check(`${tag} ${flute} engagement: levels add up to everyone`, e.levels.reduce((t, l) => t + l.count, 0) === e.total && e.bySessions.reduce((t, n) => t + n, 0) === e.total, `${e.total}`);
+  }
+  const risk = (await store.weekOneRiskOf(b.id)).risk;
+  if (risk) {
+    const people = await store.weekOneRiskPeopleOf(b.id);
+    check(`${tag} at risk after week 1: list = card, within week 1`, people.length === risk.flagged && risk.flagged <= risk.came && people.every(p => p.minutes < 45), `${people.length} vs ${risk.flagged}`);
+    if (risk.week2Held) check(`${tag} at risk after week 1: "did not come in week 2" = the list's No's`, people.filter(p => p.cameWeek2 === false).length === risk.flaggedLost, `${risk.flaggedLost}`);
+  }
+}
+
+// Every dashboard number = the people behind it, and each one recounted a second, independent way
+for (const b of batches) {
+  const m = await store.getBatchModel(b.id);
+  const tag = `[Dashboard people ${b.startDate}]`;
+  for (const flute of ["straight", "side"]) {
+    const phase = flute === "side" ? "Phase 2" : "Phase 1";
+    const row = (await store.trends({ flute, type: "learning", region: "All" })).rows.find(r => r.batchId === b.id);
+    if (row) for (const w of row.weeks) {
+      if (!w) continue;
+      for (const bucket of ["came", "retained", "firstTime", "returning", "lost"]) {
+        const n = bucket === "came" ? w.came : w[bucket];
+        if (n == null) continue;
+        const ppl = await store.trendPeople(b.id, { flute, type: "learning", region: "All", week: w.week, bucket });
+        check(`${tag} ${flute} W${w.week} ${bucket}: the list has exactly the number shown`, ppl.length === n, `${ppl.length} vs ${n}`);
+      }
+    }
+    // Engagement: recount each person's classes straight from the sessions
+    const e = await store.engagementOf(b.id, flute);
+    const held = m.sessions.filter(s => s.phase === phase && s.status === "Synced");
+    const per = new Map();
+    for (const s of held) for (const p of m.sessionDetail.get(s.id).participants) if (p.totalMinutes >= m.rules.attendedMinMinutes) per.set(p.personKey, (per.get(p.personKey) || 0) + 1);
+    const lvl = n => { const c = held.length ? Math.round((n / held.length) * 100) : 0; return c >= 75 ? "core" : c >= 50 ? "engaged" : c >= 25 ? "active" : "light"; };
+    check(`${tag} ${flute} engagement: classes held and people = recount`, e.held === held.length && e.total === per.size, `${e.held}/${held.length}, ${e.total}/${per.size}`);
+    for (const l of e.levels) {
+      const recount = [...per.values()].filter(n => lvl(n) === l.key).length;
+      check(`${tag} ${flute} engagement ${l.key}: card = recount`, l.count === recount, `${l.count} vs ${recount}`);
+      if (l.count) check(`${tag} ${flute} engagement ${l.key}: the list has exactly the number shown`, (await store.engagementPeopleOf(b.id, { flute, level: l.key })).length === l.count);
+    }
+    // Learning → Practice etc.: recount the overlap straight from the sessions
+    const h = (await store.health(b.id))[flute];
+    if (h) for (const [k, x] of Object.entries(h.conversion)) {
+      if (!x) continue;
+      const [ta, tb] = { learningToPractice: ["Sunday Hackathon", "Tuesday Practice"], practiceToQa: ["Tuesday Practice", "Thursday Inner Circle"], learningToQa: ["Sunday Hackathon", "Thursday Inner Circle"] }[k];
+      const keys = t => new Set(m.sessions.filter(s => s.phase === phase && s.week === x.week && s.status === "Synced" && s.type === t).flatMap(s => m.sessionDetail.get(s.id).participants.filter(p => p.totalMinutes >= m.rules.attendedMinMinutes).map(p => p.personKey)));
+      const A = keys(ta), B = keys(tb);
+      check(`${tag} ${flute} ${k} (W${x.week}) = recount`, x.of === A.size && x.both === [...A].filter(q => B.has(q)).length, `${x.both}/${x.of}`);
+    }
+  }
+  // Inside one class: the room each minute = recount from every person's join/leave times
+  for (const s of m.sessions.filter(s => s.status === "Synced" && s.type === "Sunday Hackathon")) {
+    const d = await store.sessionDetail(s.id);
+    const curve = d.attendanceOverTime || [];
+    const bad = curve.filter(pt => pt.count !== d.participants.filter(p => p.segments.some(g => g.startMin <= pt.minute && pt.minute < g.endMin)).length);
+    // Joined = 1+ minute (audit 7 Dec); joinedAny also counts visits under a minute
+    check(`${tag} class ${s.date} ${s.phase}: people in the room each minute = recount, joined = people with 1+ min`,
+      bad.length === 0 && d.joined === d.participants.filter(p => p.totalMinutes >= m.rules.attendedMinMinutes).length && d.joinedAny === d.participants.length, `${bad.length} minutes off · joined ${d.joined}`);
+    // Click a minute: the list has exactly the number the chart shows; a drop: at least the people the line lost
+    const peak = curve.reduce((b, pt) => (pt.count > b.count ? pt : b), curve[0] || { minute: 0, count: 0 });
+    if (curve.length) {
+      const room = await store.roomPeople(s.id, { at: peak.minute });
+      check(`${tag} class ${s.date} ${s.phase}: "in the room" list at the peak = the chart`, room.people.length === peak.count, `${room.people.length} vs ${peak.count}`);
+      const a = curve.find(pt => pt.minute === peak.minute + 15) ? peak : null;
+      if (a) {
+        const end = curve.find(pt => pt.minute === peak.minute + 15);
+        const left = await store.roomPeople(s.id, { from: peak.minute, to: peak.minute + 15 });
+        check(`${tag} class ${s.date} ${s.phase}: "left between" list ≥ the drop on the chart`, left.people.length >= peak.count - end.count, `${left.people.length} vs ${peak.count - end.count}`);
+      }
+    }
+  }
+  // Top strip: names to check = Setup's queue, email typos = recount in the database
+  const dh = (await store.health(b.id)).dataHealth;
+  check(`${tag} names to check = Setup › Check names`, dh.unmatched === (await store.reviewItems(b.id)).length, `${dh.unmatched}`);
+}
+{
+  // Sai, 7 Dec: the chip counts THIS batch's paid learners (both flutes), not every TagMango customer
+  const lastB = batches[batches.length - 1];
+  const inBatch = new Set((await store.getBatchModel(lastB.id)).learners.map(l => Number(l.id)));
+  const typos = (await q(`SELECT id, email FROM learners WHERE status <> 'refunded' AND email IS NOT NULL AND email <> ''`))
+    .filter(r => inBatch.has(Number(r.id)))
+    .filter(r => /@(gmai|gmial|gmil|gmsil|gmqil|gmal|gamil|gnail|gmaill|g\.mail)\.|@gmail\.(con|cpm|om|co|cm|comg)$|@(hotmsil|hitmail|hotmial|hotmil|hotmai)\.(com|con)$|@(yahoo|hotmail|outlook|rediffmail|icloud)\.(con|cpm|om|cm)$|\.(comm|coom|comn|xom|vom|comis|coms)$/i.test(String(r.email).trim().toLowerCase())).length;
+  const shown = (await store.health(batches[batches.length - 1].id)).dataHealth.typoEmails;
+  check(`[Dashboard] email typos = recount in the database (this batch)`, shown === typos, `${shown} vs ${typos}`);
+}
 
 console.log(`\n${pass + fail} checks · ${pass} passed · ${fail} failed`);
 if (fails.length) console.log("Failed:\n  " + fails.join("\n  "));

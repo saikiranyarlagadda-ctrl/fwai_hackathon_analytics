@@ -284,9 +284,10 @@ const MIGRATIONS = [
    CREATE UNIQUE INDEX IF NOT EXISTS nudges_once ON nudges(learner_id, for_sunday) WHERE status IN ('sending','sent');
    CREATE INDEX IF NOT EXISTS nudges_learner ON nudges(learner_id, created_at DESC);
    ALTER TABLE nudges ENABLE ROW LEVEL SECURITY`,
-  // Flute Gandharvas moved its saved "came" rule from 20 to 1 minute here (their audit, 7 Dec). FWAI keeps its own
-  // rule, so this slot does nothing; it stays so the migration numbers match the Flute CRM's.
-  `SELECT 1`
+  // Audit 7 Dec (Flute CRM; FWAI follows it since 8 Dec): one "came" rule everywhere = 1+ minute in the class.
+  // Moves only the old 20-minute default; any other value an admin chose in Setup › Rules stays as it is.
+  `UPDATE settings SET value = jsonb_set(value, '{attendedMinMinutes}', '1'::jsonb)
+   WHERE key = 'rules' AND value->>'attendedMinMinutes' = '20'`
 ];
 
 async function migrate() {

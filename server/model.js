@@ -32,11 +32,11 @@ export const CALL_LISTS = [
 export const SESSION_TYPES = ["Sunday Hackathon", "Tuesday Practice", "Thursday Inner Circle"];
 // Gold Hackathon: 6 weeks, Sunday hackathon + Thursday Inner Circle call. The test suite runs the
 // original 7-week Sun/Tue/Thu shape (test/engine-shape.env) so every engine check still applies.
-export const WEEKS = Number(process.env.PROGRAM_WEEKS) || 6;
+export const WEEKS = Number(process.env.PROGRAM_WEEKS) || 7;
 // Days after Sunday the practice / Inner Circle meeting runs on (4 = Thursday)
-export const PRACTICE_OFFSETS = String(process.env.PRACTICE_DAYS || "4").split(",").map(Number);
+export const PRACTICE_OFFSETS = String(process.env.PRACTICE_DAYS || "2,4").split(",").map(Number);
 // Weekdays (0 = Sunday) a hackathon-slot class counts as the week's main class: FWAI's Demo Day ran on a Saturday
-export const LEARNING_DAYS = String(process.env.LEARNING_DAYS || "0,6").split(",").map(Number);
+export const LEARNING_DAYS = String(process.env.LEARNING_DAYS || "0").split(",").map(Number);
 // Freedom with AI' own Zoom logins (host / co-host) — never counted as attendees
 export const STAFF_EMAIL_DOMAINS = ["freedomwithai.com"];
 // Team logins that aren't on a company domain (e.g. a founder's personal email), comma-separated in STAFF_EMAILS.
@@ -51,9 +51,9 @@ export const isNoteBot = row => /notetaker|fireflies\.ai|otter\.ai|read\.ai|fath
 const REGIONS = ["All", "India", "Overseas"];
 
 export const DEFAULT_RULES = {
-  // "Came" = this many minutes in a class. FWAI: 20 (Flute Gandharvas moved to 1 on 7 Dec; their test shape sets 1).
-  // One rule on every screen: the dashboard trends follow it too. Setup › Rules can change it.
-  attendedMinMinutes: Number(process.env.ATTENDED_MIN_MINUTES) || 20,
+  // "Came" = 1+ minute in the class, the same rule as the Flute CRM (Sai, 8 Dec: FWAI works exactly like Flute).
+  // One rule on every screen: the dashboard trends and Sessions follow it too. Setup › Rules can change it.
+  attendedMinMinutes: Number(process.env.ATTENDED_MIN_MINUTES) || 1,
   lateThresholdMinutes: 10,
   leftEarlyMinutes: 15,
   dropOffMinutes: 30, // "Dropped off from class": left 30+ min before the end (review 2 Dec: 10–29 min early after most of the class isn't a drop-off)
@@ -456,8 +456,8 @@ export function buildBatchModel(input) {
       zoomAccount: s.zoomAccount, meetingId: s.meetingId, hostEmail: s.hostEmail || null, status,
       syncError: status === "Sync failed" ? input.syncErrors.get(s.zoomAccount) : null,
       registered: registeredMap ? registeredMap.size : null, // null = this session's Zoom link has no registrations
-      // Joined = the "came" minutes (Setup › Rules) in the class, the dashboard's number; shorter visits are left out everywhere
-      joined: s.hasData ? participants.filter(p => p.totalMinutes >= rules.attendedMinMinutes).length : null,
+      // Joined = 1+ minute in the class, the dashboard's number; visits under a minute are left out everywhere (audit 7 Dec)
+      joined: s.hasData ? participants.filter(p => p.totalMinutes >= 1).length : null,
       joinedAny: s.hasData ? participants.length : null,
       attended: s.hasData ? attended.length : null,
       paidAttended: s.hasData ? paidAttended : null,

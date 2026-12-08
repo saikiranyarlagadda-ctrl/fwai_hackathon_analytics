@@ -216,12 +216,16 @@ test("tagmango: the full refresh marks refunded only when every paid product is 
 });
 
 // ---------------------------------------------------------------- The one-time rule move
-test("migration (FWAI): Flute's 20 → 1 minute rule move is not applied; a stored 20-minute rule stays 20", async () => {
+test("migration: a stored 20-minute rule becomes 1; any other admin choice is kept", async () => {
   const src = fs.readFileSync(path.join(ROOT, "server", "db.js"), "utf8");
-  assert.doesNotMatch(src, /jsonb_set\(value, '\{attendedMinMinutes\}', '1'::jsonb\)/);
-  await q(`INSERT INTO settings (key, value) VALUES ('rules', '{"attendedMinMinutes": 20}'::jsonb) ON CONFLICT (key) DO UPDATE SET value = jsonb_set(settings.value, '{attendedMinMinutes}', '20'::jsonb)`);
-  await q("SELECT 1");
-  assert.equal((await q1(`SELECT value->>'attendedMinMinutes' AS v FROM settings WHERE key = 'rules'`)).v, "20");
+  const sql = src.match(/`(UPDATE settings SET value = jsonb_set\(value, '\{attendedMinMinutes\}'[\s\S]*?)`/)[1];
+  await q(`UPDATE settings SET value = jsonb_set(coalesce(value, '{}'::jsonb), '{attendedMinMinutes}', '20'::jsonb) WHERE key = 'rules'`);
+  await q(`INSERT INTO settings (key, value) VALUES ('rules', '{"attendedMinMinutes": 20}'::jsonb) ON CONFLICT (key) DO NOTHING`);
+  await q(sql);
+  assert.equal((await q1(`SELECT value->>'attendedMinMinutes' AS v FROM settings WHERE key = 'rules'`)).v, "1");
+  await q(`UPDATE settings SET value = jsonb_set(value, '{attendedMinMinutes}', '15'::jsonb) WHERE key = 'rules'`);
+  await q(sql);
+  assert.equal((await q1(`SELECT value->>'attendedMinMinutes' AS v FROM settings WHERE key = 'rules'`)).v, "15", "an admin's own value is never overwritten");
   await q(`UPDATE settings SET value = jsonb_set(value, '{attendedMinMinutes}', '1'::jsonb) WHERE key = 'rules'`);
   invalidate();
 });

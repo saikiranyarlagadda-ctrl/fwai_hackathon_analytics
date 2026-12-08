@@ -175,12 +175,12 @@ test("ui: Side origin card and its people page (rows and bands open the people, 
 test("ui: Region dropdown and chart chips are one filter; the flute in the menu scopes the cards (audit CRITICAL 3–4)", () => {
   assert.match(script, /state\.dash\.region = state\.region;/);
   assert.match(script, /if \(key === "region"\) state\.region = val;/);
-  assert.match(script, /const showS = true, showD = false;/);
+  assert.match(script, /const showS = state\.phase !== "Phase 2", showD = state\.phase !== "Phase 1";/);
 });
 
 test("ui: phones reach every page (tab strip + More menu) and the header no longer sticks (phone test MAJOR 1)", () => {
   assert.match(html, /\.hub-tabs \{ display: flex; margin: 2px -16px 0 !important;/);
-  assert.match(script, /<div class="nav-pages" role="group" aria-label="Hackathon pages">/); // 7 Dec: pages inside each flute
+  assert.match(script, /<div class="nav-pages" role="group" aria-label="Hackathon flutes and pages">/); // 7 Dec: pages inside each flute
   assert.match(html, /\.page-top \{ gap: 8px; position: relative;/);
 });
 
@@ -237,10 +237,9 @@ test("server: the page itself is never served from cache, so a deploy shows at o
   assert.match(idx, /if \(file\.endsWith\("\.html"\)\) res\.set\("Cache-Control", "no-cache"\)/);
 });
 
-test("db (FWAI): the stored rule is never moved to 1 minute; the migration slot stays so the numbers match Flute's", async () => {
+test("db: one-time move of the stored 20-minute rule to 1 minute; any other admin value is kept", () => {
   const db = fs.readFileSync(path.join(ROOT, "server", "db.js"), "utf8");
-  assert.doesNotMatch(db, /'\{attendedMinMinutes\}', '1'::jsonb/);
-  assert.match(db, /FWAI keeps its own\s*\/\/\s*rule, so this slot does nothing/);
+  assert.match(db, /UPDATE settings SET value = jsonb_set\(value, '\{attendedMinMinutes\}', '1'::jsonb\)\s*WHERE key = 'rules' AND value->>'attendedMinMinutes' = '20'/);
 });
 
 // ---------- More edge cases ----------

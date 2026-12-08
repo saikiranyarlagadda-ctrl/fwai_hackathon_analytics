@@ -155,3 +155,21 @@ test("fwai: 'Left class early' scales with the class: a third still to go (30 of
     console.log(JSON.stringify((m.lists.callLists.dropped_class || []).map(x => x.id)));`);
   assert.deepEqual(r, [2], "only the one who left 180 min before the end of a 300-min class (cut-off 100 min)");
 });
+
+test("fwai: someone who opened the class link for seconds (under the came rule) is never on 'Left class early'", () => {
+  const r = fwai(`
+    import { buildBatchModel, DEFAULT_RULES } from "./server/model.js";
+    const batch = { id: 1, name: "Batch 11", startDate: "2026-12-06" };
+    const meetings = [{ id: 1, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "111", startTime: "18:30", durationMin: 300 }];
+    const instances = [{ uuid: "u1", batchMeetingId: 1, startTime: "2026-12-06T13:00:00Z", endTime: "2026-12-06T18:00:00Z" }];
+    const learners = [1, 2].map(id => ({ id, name: "Learner " + id, email: "l" + id + "@example.com", phone: "", paymentDate: "2026-12-01", status: "paid" }));
+    const rows = [
+      { instanceUuid: "u1", name: "Learner 1", email: "l1@example.com", joinTime: "2026-12-06T13:30:00Z", leaveTime: "2026-12-06T13:30:40Z" }, // 40 seconds
+      { instanceUuid: "u1", name: "Learner 2", email: "l2@example.com", joinTime: "2026-12-06T13:05:00Z", leaveTime: "2026-12-06T15:00:00Z" }  // stayed, left early
+    ];
+    const m = buildBatchModel({ batch, meetings, instances, rows, registrants: [], learners, links: new Map(), dnc: new Set(), rules: DEFAULT_RULES, today: "2026-12-07" });
+    const cl = m.lists.callLists;
+    console.log(JSON.stringify({ left: cl.dropped_class.map(x => x.id), never: cl.never_started.map(x => x.id) }));`);
+  assert.deepEqual(r.left, [2]);
+  assert.deepEqual(r.never, [1], "40 seconds is not 'came': they are on Paid, never came");
+});

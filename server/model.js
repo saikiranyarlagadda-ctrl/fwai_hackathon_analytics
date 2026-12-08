@@ -646,10 +646,11 @@ export function buildBatchModel(input) {
       // dropOffMinutes before the class ended (leaving in the last minutes doesn't count). The latest such class.
       // dropOffMinutes is for a 90-minute class (Flute: 30 of 90 = a third of the class still to go); a longer class
       // scales it (FWAI 6 Dec, 293 min: 98 min), so someone who stayed 3½ hours of a 5-hour hackathon isn't "left early".
+      // Only someone who came (the rule minutes, 8 Dec: "Stayed 0 min" was on the list) to a real class (not an extra room).
       const latestWeek = heldWeeks.length ? heldWeeks[heldWeeks.length - 1].week : null;
       const dropCut = x => Math.max(rules.dropOffMinutes, Math.round(rules.dropOffMinutes * x.durationMin / 90));
       const leftEarlyClass = mine
-        .filter(x => x.week === latestWeek && x.segments.length && x.segments[x.segments.length - 1].endMin < x.durationMin - dropCut(x))
+        .filter(x => x.week === latestWeek && x.minutes >= rules.attendedMinMinutes && SESSION_TYPES.includes(x.type) && x.segments.length && x.segments[x.segments.length - 1].endMin < x.durationMin - dropCut(x))
         .sort((a, b) => b.date.localeCompare(a.date) || String(b.startTime).localeCompare(String(a.startTime)))[0] || null;
       let leftClassEarly = null;
       if (leftEarlyClass) {

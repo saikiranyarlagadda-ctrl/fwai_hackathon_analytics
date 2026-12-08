@@ -383,15 +383,27 @@ export function buildBatchModel(input) {
     // Zoom listed the instance but its participant report hasn't arrived yet
     if (s.hasData && !s.rowCount && !s.endIso) s.hasData = false;
     if (s.hasData && !s.endIso) s.endIso = s.maxLeaveIso;
-    // A room left open after class (e.g. a Q&A "ending" 15 hours later) must not stretch the session:
-    // past its scheduled length + 90 min, it ends when the last person left, and never later than that limit
+    // A room left open after class (e.g. a Q&A "ending" 15 hours later) must not stretch the session: past its
+    // scheduled length + 90 min, it ends when the room emptied out. FWAI's hackathons run longer than the time set in
+    // Zoom (6 Dec: 240 people still in at the 90-min limit), so a full room keeps the class going: it ends at the last
+    // minute with 10%+ of the peak (at least 3 people) still in, never before the limit and never after the last leave.
     const planned = s.scheduledDuration || (SLOTS[s.slot].kind === "learning" ? 90 : 60);
     let endCapped = false;
-    if (s.hasData && minutesBetween(s.startIso, s.endIso) > planned + 90) {
-      const limit = new Date(new Date(s.startIso).getTime() + (planned + 90) * 60000);
-      const lastLeave = s.maxLeaveIso ? new Date(s.maxLeaveIso) : limit;
-      s.endIso = (lastLeave < limit ? lastLeave : limit).toISOString();
-      endCapped = true;
+    const fullLength = s.hasData ? minutesBetween(s.startIso, s.endIso) : 0;
+    if (s.hasData && fullLength > planned + 90) {
+      const lastLeaveMin = s.maxLeaveIso ? Math.min(fullLength, minutesBetween(s.startIso, s.maxLeaveIso)) : planned + 90;
+      const inRoom = new Array(Math.ceil(fullLength) + 1).fill(0);
+      for (const a of (attendance.get(s.id) || new Map()).values()) {
+        for (const [x, y] of unionIntervals(a.intervals.map(([p, q]) => [Math.max(0, p), Math.min(fullLength, q)]))) {
+          for (let t = Math.floor(x); t < Math.ceil(y) && t < inRoom.length; t++) inRoom[t]++;
+        }
+      }
+      const busy = Math.max(3, Math.ceil(0.1 * Math.max(0, ...inRoom)));
+      let lastBusy = -1;
+      for (let t = inRoom.length - 1; t >= 0; t--) if (inRoom[t] >= busy) { lastBusy = t + 1; break; }
+      const endMin = Math.min(lastLeaveMin, Math.max(planned + 90, lastBusy));
+      endCapped = endMin < fullLength - 0.5;
+      s.endIso = new Date(new Date(s.startIso).getTime() + endMin * 60000).toISOString();
     }
     const durationMin = s.hasData
       ? Math.max(1, Math.round(minutesBetween(s.startIso, s.endIso)))

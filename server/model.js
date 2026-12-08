@@ -57,7 +57,7 @@ export const DEFAULT_RULES = {
   attendedMinMinutes: Number(process.env.ATTENDED_MIN_MINUTES) || 1,
   lateThresholdMinutes: 10,
   leftEarlyMinutes: 15,
-  dropOffMinutes: 30, // "Dropped off from class": left 30+ min before the end (review 2 Dec: 10–29 min early after most of the class isn't a drop-off)
+  dropOffMinutes: 30, // "Left class early": 30+ min before the end of a 90-min class, longer classes in proportion (review 2 Dec; FWAI 8 Dec)
   regularStreakWeeks: 3,
   regularMinMinutes: 60,
   missedTwiceCount: 2,
@@ -644,9 +644,12 @@ export function buildBatchModel(input) {
       const lastSunday = attendedSessions.filter(x => x.type === "Sunday Hackathon").pop();
       // Left a class in the latest week and didn't come back to it (review 2 Dec): their last leave is more than
       // dropOffMinutes before the class ended (leaving in the last minutes doesn't count). The latest such class.
+      // dropOffMinutes is for a 90-minute class (Flute: 30 of 90 = a third of the class still to go); a longer class
+      // scales it (FWAI 6 Dec, 293 min: 98 min), so someone who stayed 3½ hours of a 5-hour hackathon isn't "left early".
       const latestWeek = heldWeeks.length ? heldWeeks[heldWeeks.length - 1].week : null;
+      const dropCut = x => Math.max(rules.dropOffMinutes, Math.round(rules.dropOffMinutes * x.durationMin / 90));
       const leftEarlyClass = mine
-        .filter(x => x.week === latestWeek && x.segments.length && x.segments[x.segments.length - 1].endMin < x.durationMin - rules.dropOffMinutes)
+        .filter(x => x.week === latestWeek && x.segments.length && x.segments[x.segments.length - 1].endMin < x.durationMin - dropCut(x))
         .sort((a, b) => b.date.localeCompare(a.date) || String(b.startTime).localeCompare(String(a.startTime)))[0] || null;
       let leftClassEarly = null;
       if (leftEarlyClass) {

@@ -141,3 +141,17 @@ test("fwai: without a break week a Saturday Demo Day past the last Sunday stays 
     console.log(JSON.stringify(m.sessions.filter(s => s.date === "2026-11-21").map(s => [s.week, s.type])));`);
   assert.deepEqual(r, [[6, "Sunday Hackathon"]]);
 });
+
+test("fwai: 'Left class early' scales with the class: a third still to go (30 of 90 min; about 100 of a 5-hour hackathon)", () => {
+  const r = fwai(`
+    import { buildBatchModel, DEFAULT_RULES } from "./server/model.js";
+    const batch = { id: 1, name: "Batch 11", startDate: "2026-12-06" };
+    const meetings = [{ id: 1, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "111", startTime: "18:30", durationMin: 300 }];
+    const instances = [{ uuid: "u1", batchMeetingId: 1, startTime: "2026-12-06T13:00:00Z", endTime: "2026-12-06T18:00:00Z" }]; // 300 min
+    const learners = [1, 2, 3].map(id => ({ id, name: "Learner " + id, email: "l" + id + "@example.com", phone: "", paymentDate: "2026-12-01", status: "paid" }));
+    const row = (id, leaveIso) => ({ instanceUuid: "u1", name: "Learner " + id, email: "l" + id + "@example.com", joinTime: "2026-12-06T13:05:00Z", leaveTime: leaveIso });
+    const rows = [row(1, "2026-12-06T17:00:00Z"), row(2, "2026-12-06T15:00:00Z"), row(3, "2026-12-06T17:55:00Z")]; // left 60, 180, 5 min before the end
+    const m = buildBatchModel({ batch, meetings, instances, rows, registrants: [], learners, links: new Map(), dnc: new Set(), rules: DEFAULT_RULES, today: "2026-12-07" });
+    console.log(JSON.stringify((m.lists.callLists.dropped_class || []).map(x => x.id)));`);
+  assert.deepEqual(r, [2], "only the one who left 180 min before the end of a 300-min class (cut-off 100 min)");
+});

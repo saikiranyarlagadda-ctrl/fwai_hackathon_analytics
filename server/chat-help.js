@@ -27,7 +27,7 @@ export const HELP_SECTIONS = {
   2 Stopped after 3+ weeks: came 3+ weeks, then missed the last 2+ weeks. Within 3 days.
   3a Paid, never came: never joined any class, in this batch or an earlier one. Check they have the Zoom link. Newest payment first.
   3b Came before, skipped this batch: came to Gold Hackathon classes in an earlier batch, not in a class this batch yet. Ask what stopped them this time. Newest payment first.
-  4 Left class early: joined a class (Sunday or Thursday) in the latest week, left in the middle and did not join it again; only if they left 30+ minutes before the end (Setup › Rules); leaving later than that doesn't count. Same day or the next day.
+  4 Left class early: joined a class (Sunday or Thursday) in the latest week, left in the middle and did not join it again; only if they left with a third of the class still to go (30+ minutes before the end of a 90-minute class, longer classes in proportion: about 100 minutes of a 5-hour hackathon; Setup › Rules); leaving later than that doesn't count. Same day or the next day.
   5 Stopped after 1–2 weeks: came 1–2 weeks, then missed 2+ weeks. Weekly, lower priority.
   6 Paid late: move to next batch: paid after the first Sunday and came 0–1 week. Offer the next batch from week 1.
   7 Coming every week: regular and still coming. Showcase invite and next level.

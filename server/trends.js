@@ -1,10 +1,11 @@
 // Harsh's dashboard (meeting 3 Dec): the raw attendance trend of every hackathon, side by side.
-// "Came" = 1+ minute in that Zoom class, paid or not (Harsh's rule, CEO dashboard plan + insights, 3 Dec): the pure
-// trend, before any matching. Visits under 1 minute are left out of every number and list; minutes are separate.
+// "Came" = the Setup › Rules minutes in that Zoom class (20 at FWAI), paid or not: the pure trend, before any
+// matching, counted with the same rule as every other page. Shorter visits are left out of every number and list.
 // % = of the group's first week. Straight and Side are separate groups and are never mixed.
 import { WEEKS } from "./model.js";
 
-export const ATTENDED_MIN = 1;
+export const ATTENDED_MIN = 1; // only when a model carries no rules (unit tests)
+const minOf = m => Number(m?.rules?.attendedMinMinutes) || ATTENDED_MIN;
 
 export const TREND_TYPES = {
   learning: ["Sunday Hackathon"],
@@ -20,7 +21,7 @@ function weekPeople(m, phase, week, types) {
   for (const s of m.sessions) {
     if (s.phase !== phase || s.week !== week || s.status !== "Synced" || !types.includes(s.type)) continue;
     for (const p of m.sessionDetail.get(s.id)?.participants || []) {
-      if (p.totalMinutes < ATTENDED_MIN) continue;
+      if (p.totalMinutes < minOf(m)) continue;
       const cur = out.get(p.personKey);
       // Minutes: all classes of the week added up (Sunday + Tuesday + Thursday for "any class")
       if (cur) cur.minutes += p.totalMinutes;
@@ -137,7 +138,7 @@ function engagementPeople(m, flute, region = "All") {
   for (const s of held) {
     const kind = s.type === "Sunday Hackathon" ? "learn" : s.type === "Tuesday Practice" ? "pract" : "qa";
     for (const p of m.sessionDetail.get(s.id)?.participants || []) {
-      if (p.totalMinutes < ATTENDED_MIN || !inRegion(region, { region: p.region || "Unknown" })) continue;
+      if (p.totalMinutes < minOf(m) || !inRegion(region, { region: p.region || "Unknown" })) continue;
       let x = people.get(p.personKey);
       if (!x) people.set(p.personKey, (x = { p, region: p.region || "Unknown", sessions: 0, learn: 0, pract: 0, qa: 0, share: 0, minutes: 0 }));
       x.sessions++; x[kind]++; x.minutes += p.totalMinutes;

@@ -32,13 +32,15 @@ test("ui: no light/dark toggle anywhere (light only)", () => {
   assert.match(html, /color-scheme: light/);
 });
 
-test("ui: the header says Freedom with AI without 'Office'", () => {
+test("ui: the header shows the Freedom with AI logo, without 'Office'", () => {
   assert.doesNotMatch(script, /<span class="ab-sub">Office<\/span>/);
-  assert.match(script, /<img class="ab-logo" src="\/brand\/fwai-logo\.png"[^>]*alt="Freedom with AI"/); // FWAI logo in the header
+  assert.match(script, /<img class="ab-logo" src="\/brand\/fwai-logo.png"[^>]*alt="Freedom with AI"/);
 });
 
-test("ui: Hackathon menu has Both flutes, Gold Hackathon and Phase 2, then Customers", () => {
-  for (const label of ["Both flutes", "Gold Hackathon", "Phase 2"]) assert.match(script, new RegExp(`label: "${label}"`));
+test("ui: Hackathon menu has the one Gold Hackathon track (no Both / Phase 2), then Customers", () => {
+  const flutes = script.slice(script.indexOf("const FLUTES = ["), script.indexOf("];", script.indexOf("const FLUTES = [")));
+  assert.match(flutes, /label: "Gold Hackathon"/);
+  assert.doesNotMatch(flutes, /label: "Both phases"|label: "Phase 2"/);
   assert.match(script, /<span class="nav-label">Customers<\/span>/);
   // Learners is no longer a Hackathon tab
   assert.doesNotMatch(script, /\{ id: "learners", label: "Learners", go:/);
@@ -115,8 +117,9 @@ test("ui: lead journey and batch journey never share a cache key (learner 1 is n
   assert.match(script, /const k = `journey:\$\{id\}:\$\{side \? "side" : "straight"\}:\$\{state\.region\}`;/);
 });
 
-test("ui: Retention shows Straight weeks 1–7 and Side weeks 1–14, with week detail on hover", () => {
-  assert.match(script, /const n = side \? 14 : 7;/);
+test("ui: Retention shows the 6 Gold Hackathon weeks, with week detail on hover", () => {
+  assert.match(script, /const PROGRAM_WEEKS = 6;/);
+  assert.match(script, /const n = side \? 2 \* PROGRAM_WEEKS : PROGRAM_WEEKS;/);
   assert.match(script, /retention-detail\?flute=\$\{fl\}/);
   assert.match(script, /journey\?region=\$\{reg\}\$\{side \? "&flute=side" : ""\}/); // Phase 2 = this batch's Phase 2 people
   for (const row of ["Came", "New this week", "Came back", "Unique so far", "Came every week so far"]) assert.match(script, new RegExp(`row\\("${row}"`));
@@ -232,7 +235,8 @@ test("ui (review 2 Dec): Retention bars are % of paid, numbers are clickable, we
   assert.match(script, /\+\$\{fmtNum\(w\.newThisWeek\)\} new/);
   assert.match(script, /\$\{retCombineHtml\(fl, weeks, n\)\}/);
   assert.match(script, /Came this week and the week before/);
-  for (const r of ['row("· on Sunday", "sun"', 'row("· on Tuesday", "tue"', 'row("· on Thursday", "thu"']) assert.ok(script.includes(r), r);
+  for (const r of ['row("· on Sunday", "sun"', 'row("· on Thursday", "thu"']) assert.ok(script.includes(r), r);
+  assert.ok(!script.includes('row("· on Tuesday", "tue"'), "FWAI has no Tuesday session");
 });
 
 test("ui (2 Dec): a Retention number opens its people on their own page, and Back returns", () => {

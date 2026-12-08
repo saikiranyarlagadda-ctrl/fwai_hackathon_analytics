@@ -175,12 +175,12 @@ test("ui: Side origin card and its people page (rows and bands open the people, 
 test("ui: Region dropdown and chart chips are one filter; the flute in the menu scopes the cards (audit CRITICAL 3–4)", () => {
   assert.match(script, /state\.dash\.region = state\.region;/);
   assert.match(script, /if \(key === "region"\) state\.region = val;/);
-  assert.match(script, /const showS = state\.phase !== "Phase 2", showD = state\.phase !== "Phase 1";/);
+  assert.match(script, /const showS = true, showD = false;/);
 });
 
 test("ui: phones reach every page (tab strip + More menu) and the header no longer sticks (phone test MAJOR 1)", () => {
   assert.match(html, /\.hub-tabs \{ display: flex; margin: 2px -16px 0 !important;/);
-  assert.match(script, /<div class="nav-pages" role="group" aria-label="Hackathon flutes and pages">/); // 7 Dec: pages inside each flute
+  assert.match(script, /<div class="nav-pages" role="group" aria-label="Hackathon pages">/); // 7 Dec: pages inside each flute
   assert.match(html, /\.page-top \{ gap: 8px; position: relative;/);
 });
 

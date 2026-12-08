@@ -413,7 +413,7 @@ test("RULE a Brief view for Harsh: 3 numbers, 3 things to do, 1 chart (audit 7 D
 });
 
 test("RULE Simple view is plain sentences per flute, Side counts its own group only (audit 7 Dec U5)", () => {
-  assert.match(html, /paid learners came \(\$\{fmtPct\(c, x\.paid\)\}\)\$\{side \? ", this flute's own group only" : ""\}\./);
+  assert.match(html, /paid learners came \(\$\{fmtPct\(c, x\.paid\)\}\)\$\{side \? ", this group only" : ""\}\./);
   assert.match(html, /<h3>To do today<\/h3>/);
 });
 

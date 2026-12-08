@@ -119,7 +119,7 @@ test("session metrics: union of devices, 20-minute rule, excluded host, registra
   assert.equal(asha.totalMinutes, 70); // 0–30 and 20–70 overlap → 70 min, not 80
   assert.equal(asha.rejoins, 1);
   assert.equal(d.participants.some(p => p.zoomEmail === "mentor@fg.com"), false);
-  assert.equal(d.joined, 5); // joined = 1+ min (the rule): Asha, Bala, Chitra, Esha, Ravi
+  assert.equal(d.joined, 4); // FWAI: joined = the rule minutes (20 here), so Chitra (10 min) is not counted
   assert.equal(d.joinedAny, 5); // Asha, Bala, Chitra, Esha, Ravi
   assert.equal(d.attended, 4); // Chitra only 10 min
   assert.equal(d.registered, 5); // ghost registered too

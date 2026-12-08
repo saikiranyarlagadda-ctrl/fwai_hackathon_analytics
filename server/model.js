@@ -240,7 +240,8 @@ export function buildBatchModel(input) {
     // A hackathon on a Saturday stands in for the next day's Sunday (FWAI's Demo Day, Sat 21 Nov = week 6), so it
     // counts in that Sunday's week, not the week before
     const satClass = SLOTS[m.slot]?.kind === "learning" && weekday(date) === 6 && LEARNING_DAYS.includes(6);
-    const week = teachingWeekOf(cal, satClass ? addDays(date, 1) : date);
+    // ...unless that Sunday is past the batch (no break week set): then it stays in its own week, never dropped
+    const week = (satClass ? teachingWeekOf(cal, addDays(date, 1)) : null) ?? teachingWeekOf(cal, date);
     if (week == null) continue; // belongs to another cycle
     const multi = meetings.filter(x => x.slot === m.slot).length > 1;
     const id = sessionIdFor(m.slot, date, multi ? m.meetingId : null);

@@ -130,3 +130,14 @@ test("fwai: no Tuesday class: someone using the Inner Circle link on a Tuesday i
   assert.equal(r.tue, "Extra Practice");
   assert.equal(r.thu, "Thursday Inner Circle");
 });
+
+test("fwai: without a break week a Saturday Demo Day past the last Sunday stays in its own week (never dropped)", () => {
+  const r = fwai(`
+    import { buildBatchModel, DEFAULT_RULES } from "./server/model.js";
+    const batch = { id: 1, name: "Batch 10", startDate: "2026-10-11" };
+    const meetings = [{ id: 1, slot: "learning_p1", zoomAccount: "zoom1", meetingId: "111", startTime: "19:00", durationMin: 120 }];
+    const instances = [{ uuid: "u1", batchMeetingId: 1, startTime: "2026-11-21T13:30:00Z", endTime: "2026-11-21T16:30:00Z" }];
+    const m = buildBatchModel({ batch, meetings, instances, rows: [], registrants: [], learners: [], links: new Map(), dnc: new Set(), rules: DEFAULT_RULES, today: "2026-12-01" });
+    console.log(JSON.stringify(m.sessions.filter(s => s.date === "2026-11-21").map(s => [s.week, s.type])));`);
+  assert.deepEqual(r, [[6, "Sunday Hackathon"]]);
+});
